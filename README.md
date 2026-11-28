@@ -178,7 +178,7 @@ Un joueur qui vise son compagnon et clique le fait sauter (un saut puis un petit
 - **Fin** : à la fin de la durée (`companion_settings.preview` : 30 s par défaut, 600 au plus), avec `preview stop`, quand le porteur disparaît ou change de monde, quand le joueur change de monde ou se déconnecte, à son aperçu suivant et à `/shcompagnons reload`. Le joueur retrouve alors son compagnon.
 - **Réaction** : `/shcompagnons react <joueur>` fait réagir le compagnon que le joueur voit comme le sien (celui de son aperçu s'il en regarde un), comme au clic de son propriétaire mais sans viser : saut ou animation `interact` pour ceux qui le voient, son, particule et phrase, même délai entre deux réactions. Un aperçu porté par une autre entité ne se vise pas, seul `react` le fait réagir. Lancée depuis la console, elle ne répond rien (sauf joueur absent).
 - **Forme de la commande** : avec au moins deux arguments, un premier argument qui est le pseudo d'un joueur en ligne désigne ce joueur ; sinon c'est le compagnon à essayer sur soi. Seule exception, pour un joueur qui tape la commande : un pseudo qui est aussi un compagnon, suivi d'une durée (`preview <pseudo> 20`), reste l'essai sur soi. `stop` et `current` sont réservés. L'entité peut suivre directement le compagnon, sans durée.
-- **Coût** : celui d'un compagnon porté, envoyé à un seul joueur ; pendant ce temps, son vrai compagnon ne lui est plus envoyé.
+- **Coût** : celui d'un compagnon porté, envoyé à un seul joueur ; pendant ce temps, son vrai compagnon ne lui est plus envoyé. Mesuré sur un Capybara (11 pièces) : 24 paquets/s immobile, 35 en marchant et en tournant, environ 3 µs par tick sur le fil principal.
 
 Depuis un plugin d'essayage (console) :
 
