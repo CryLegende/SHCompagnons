@@ -1,0 +1,23 @@
+# Cartes du menu « Mes compagnons » des menus de cosmétiques, dans l'ordre d'affichage. Un joueur y voit les
+# compagnons dont il a la permission, rangés à la suite sans cases vides : le menu lit la n-ième carte possédée avec
+# les placeholders %shcompagnons_owned_...% (liste en tête de config.yml). Une carte ajoutée ou changée dans les menus
+# de compagnons s'ajoute ou se change ici aussi, puis /shcompagnons reload.
+#   key          compagnon équipé au clic (nom dans la section pets de config.yml)
+#   right-click  compagnon équipé au clic droit, pour une carte à deux versions (facultatif)
+#   name         nom de la carte
+#   icon         icône de la carte, écrite comme le matériau d'un objet DeluxeMenus : nom d'un matériau
+#                (SLIME_BALL), basehead-<texture en base64> ou head-<pseudo>
+#   permission   permission qui donne le compagnon (facultatif, pet.<key en minuscules> par défaut)
+companions:
+  - key: ghast
+    name: "&fCompagnon &7Ghast"
+    icon: GHAST_TEAR
+  - key: Slime
+    name: "&fCompagnon &aSlime"
+    icon: SLIME_BALL
+  - key: Capybara
+    name: "&fCompagnon &6Capybara"
+    icon: BROWN_DYE
+  - key: Araignee
+    name: "&fCompagnon &5Araignée"
+    icon: SPIDER_EYE

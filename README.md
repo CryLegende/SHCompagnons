@@ -189,6 +189,20 @@ Alias : `/shcompagnons`, `/compagnons`.
 
 `%shcompagnons_current_pet_type%`, `%shcompagnons_current_pet_displayname%`.
 
+### Menu « Mes compagnons »
+
+`menu.yml` liste les cartes des compagnons des menus de cosmétiques, dans l'ordre d'affichage (compagnon du clic, du clic droit pour une carte à deux versions, nom, icône, permission). Ces placeholders donnent à un menu les cartes que possède le joueur, une par case, à la suite et sans cases vides :
+
+| Placeholder | Valeur |
+|---|---|
+| `%shcompagnons_owned_amount%` | nombre de cartes possédées |
+| `%shcompagnons_owned_<n>%`, `_<n>_right` | compagnon du clic, du clic droit (le même sans seconde version) |
+| `%shcompagnons_owned_<n>_name%`, `_<n>_icon` | nom et icône de la carte (`placeholder-` comme matériau DeluxeMenus) |
+| `%shcompagnons_owned_<n>_left_name%`, `_<n>_right_name` | noms des deux compagnons |
+| `%shcompagnons_owned_<n>_variant%`, `_<n>_equipped` | `true` si la carte a deux versions, si c'est le compagnon du joueur |
+
+Après la dernière carte possédée : texte vide (`false` pour `variant` et `equipped`). `/shcompagnons reload` relit `menu.yml`.
+
 ## Configuration
 
 Fichiers par défaut, avec des valeurs d'exemple. Cliquez sur un fichier pour l'ouvrir :
@@ -197,6 +211,7 @@ Fichiers par défaut, avec des valeurs d'exemple. Cliquez sur un fichier pour l'
 plugins/SHCompagnons/
 ├── <a href="src/main/resources/config.yml">config.yml</a>
 ├── <a href="src/main/resources/messages.yml">messages.yml</a>
+├── <a href="src/main/resources/menu.yml">menu.yml</a>
 └── models/
 </pre>
 

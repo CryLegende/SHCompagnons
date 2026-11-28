@@ -48,6 +48,7 @@ public class PlayerListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         plugin.getPetManager().onQuit(event.getPlayer());
+        plugin.getMenuCards().forget(event.getPlayer().getUniqueId());
     }
 
     // Le propriétaire entre dans le champ d'un joueur : son modèle suit au tick suivant, après son propre paquet

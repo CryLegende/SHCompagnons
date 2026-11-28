@@ -10,7 +10,8 @@
 #   /shcompagnons preview <type> [secondes]        essaie un compagnon sur soi (30 s par défaut),
 #                                                  sans rien enregistrer                       shcompagnons.admin.preview
 #   /shcompagnons models                           liste les modèles importés et leur taille   shcompagnons.admin.reload
-#   /shcompagnons reload                           recharge config.yml, messages.yml, models/  shcompagnons.admin.reload
+#   /shcompagnons reload                           recharge config.yml, messages.yml, menu.yml,
+#                                                  models/                         shcompagnons.admin.reload
 #   /shcompagnons info <joueur>                    compagnon enregistré en base pour un joueur shcompagnons.admin.info
 #   Sans argument, /shcompagnons affiche les sous-commandes que vous pouvez utiliser. Tout marche depuis la console
 #   sauf preview. shcompagnons.admin donne toutes les sous-commandes.
@@ -25,6 +26,10 @@
 # regard : le joueur peut se tourner vers lui, et le compagnon se tourne alors vers le joueur.
 #
 # Placeholders : %shcompagnons_current_pet_type%, %shcompagnons_current_pet_displayname%.
+# Menu « Mes compagnons » (cartes dans menu.yml, relu par /shcompagnons reload) : %shcompagnons_owned_amount%
+# (cartes que possède le joueur), puis pour la n-ième : %shcompagnons_owned_<n>% (compagnon du clic), _<n>_right
+# (clic droit), _<n>_variant (true si la carte a deux versions), _<n>_name, _<n>_icon, _<n>_left_name,
+# _<n>_right_name et _<n>_equipped (true si c'est le compagnon du joueur).
 # Messages : messages.yml.
 #
 # ----------------------------------------------------------------------------------------------------------------

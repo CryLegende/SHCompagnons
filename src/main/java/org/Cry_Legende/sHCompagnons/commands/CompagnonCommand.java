@@ -221,6 +221,7 @@ public class CompagnonCommand implements CommandExecutor, TabCompleter {
         }
         plugin.getConfigManager().sendMessage(sender, "admin_reload_start");
         plugin.getConfigManager().loadConfig();
+        plugin.getMenuCards().load();
         plugin.getPetManager().reloadAll();
         plugin.getConfigManager().sendMessage(sender, "admin_reload_success", Map.of(
             "{pets}", String.valueOf(plugin.getConfigManager().getPetTypes().size()),

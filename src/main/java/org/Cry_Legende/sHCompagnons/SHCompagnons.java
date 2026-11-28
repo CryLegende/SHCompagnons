@@ -3,6 +3,7 @@ package org.Cry_Legende.sHCompagnons;
 import com.github.retrooper.packetevents.PacketEvents;
 import org.Cry_Legende.sHCompagnons.commands.CompagnonCommand;
 import org.Cry_Legende.sHCompagnons.config.ConfigManager;
+import org.Cry_Legende.sHCompagnons.config.MenuCards;
 import org.Cry_Legende.sHCompagnons.database.DatabaseManager;
 import org.Cry_Legende.sHCompagnons.database.MySQLManager;
 import org.Cry_Legende.sHCompagnons.database.SQLiteManager;
@@ -25,6 +26,8 @@ public class SHCompagnons extends JavaPlugin {
 
     private static SHCompagnons instance;
     private ConfigManager configManager;
+    // Cartes de menu.yml (menu « Mes compagnons »)
+    private MenuCards menuCards;
     private DatabaseManager databaseManager;
     private PetManager petManager;
     private PassengerHook passengerHook;
@@ -38,6 +41,8 @@ public class SHCompagnons extends JavaPlugin {
 
         configManager = new ConfigManager(this);
         configManager.loadConfig();
+        menuCards = new MenuCards(this);
+        menuCards.load();
 
         if (!setupDatabase()) {
             getLogger().severe("Base de données indisponible, SHCompagnons se désactive.");
@@ -144,6 +149,10 @@ public class SHCompagnons extends JavaPlugin {
     }
 
     @NotNull
+    public MenuCards getMenuCards() {
+        return menuCards;
+    }
+
     public ConfigManager getConfigManager() {
         return configManager;
     }
