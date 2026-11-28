@@ -21,6 +21,7 @@ import org.Cry_Legende.sHCompagnons.model.Track;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.attribute.Attributable;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.Entity;
@@ -59,12 +60,25 @@ import java.util.concurrent.ConcurrentHashMap;
  * disparaît de chez les autres (et de chez lui si la config le demande) et revient avec lui. Accroupi, le
  * propriétaire fige l'orientation de son compagnon. Les événements peuvent venir de plusieurs fils : tout passe par
  * le verrou du compagnon, les envois du tick compris.
+ *
+ * Aperçu : un compagnon que seul son propriétaire voit, porté par lui ou par une autre entité (son double), dont il
+ * suit l'orientation, la taille et les déplacements comme il suivrait le propriétaire. Il n'apparaît chez lui que
+ * quand son client connaît le porteur. Le clic visé, le face à face et l'orientation figée accroupi ne valent que
+ * quand le porteur est le propriétaire lui-même (ses yeux sont alors ceux qui regardent le modèle).
  */
 public final class Pet {
 
     private static final Vector3d ZERO = new Vector3d(0, 0, 0);
 
     private final Player owner;
+    // Entité qui porte le modèle : le propriétaire, ou l'entité choisie pour un aperçu
+    private final Entity host;
+    // Aperçu : le propriétaire est seul à le voir
+    private final boolean preview;
+    // Le porteur est le propriétaire : clic visé, face à face et orientation figée accroupi possibles
+    private final boolean interactive;
+    // Compagnon caché à son propriétaire, qui regarde un aperçu ; les autres le voient toujours
+    private boolean hiddenFromOwner;
     private final PetType type;
     private final ConfigManager.Settings settings;
     private final boolean attached;
@@ -88,17 +102,17 @@ public final class Pet {
     private static final float PRELOAD_SCALE = 1.0e-4f;
     private boolean hidden;
     private boolean removed;
-    // Taille du propriétaire (attribut scale : potion, élixir géant ou minuscule...) : le modèle la suit, décalage et
+    // Taille du porteur (attribut scale : potion, élixir géant ou minuscule...) : le modèle la suit, décalage et
     // échelle ensemble, comme le nametag d'UnlimitedNametags. Relue tous les SCALE_CHECK_TICKS ; un changement
     // renvoie la transformation de chaque pièce, lissée sur RESCALE_TICKS ticks
     private static final int SCALE_CHECK_TICKS = 5;
     private static final int RESCALE_TICKS = 4;
     private static final float SCALE_EPSILON = 0.005f;
-    private float ownerScale = 1.0f;
-    // Le propriétaire est invisible (potion, WorldGuard, setInvisible...) : le modèle ne reste que chez lui, si la config le veut
+    private float hostScale = 1.0f;
+    // Le porteur est invisible (potion, WorldGuard, setInvisible...) : le modèle ne reste que chez le propriétaire, si la config le veut
     private boolean invisible;
-    // Numéro d'entité du propriétaire sous lequel le compagnon est rangé (il change à la réapparition)
-    private volatile int ownerEntityId;
+    // Numéro d'entité du porteur sous lequel le compagnon est rangé (il change à la réapparition) ; lu par l'écouteur de paquets
+    private volatile int hostEntityId;
 
     // Cadence et lissage de l'orientation : ceux de la config, ralentis pour un modèle de beaucoup de pièces
     private final int turnInterval;
@@ -206,7 +220,18 @@ public final class Pet {
     private int nextFloorTick;
 
     public Pet(Player owner, PetType type, ConfigManager.Settings settings) {
+        this(owner, type, settings, owner, false);
+    }
+
+    /**
+     * host : entité qui porte le modèle (le propriétaire, ou une entité du même monde). preview : aperçu, que seul
+     * le propriétaire voit.
+     */
+    public Pet(Player owner, PetType type, ConfigManager.Settings settings, Entity host, boolean preview) {
         this.owner = owner;
+        this.host = host;
+        this.preview = preview;
+        this.interactive = host.getUniqueId().equals(owner.getUniqueId());
         this.type = type;
         this.settings = settings;
         this.attached = type.follow() == PetType.FollowMode.ATTACHED;
@@ -227,11 +252,11 @@ public final class Pet {
         int budget = settings.turnPartsPerTick();
         this.turnInterval = Math.max(settings.turnInterval(), (count + budget - 1) / budget);
         this.turnSmoothing = turnInterval > settings.turnInterval() ? Math.max(settings.turnSmoothing(), turnInterval + 1) : settings.turnSmoothing();
-        this.ownerEntityId = owner.getEntityId();
-        this.ownerScale = readOwnerScale();
+        this.hostEntityId = host.getEntityId();
+        this.hostScale = readHostScale();
         Quaternionfc front = settings.placement().rotation();
         this.frontYaw = (float) Math.toDegrees(2 * Math.atan2(front.y(), front.w()));
-        this.sentYaw = owner.getYaw();
+        this.sentYaw = host.getYaw();
         this.freeYaw = sentYaw;
         if (type.animation().moves()) {
             this.frame = type.animation().frame(0, type.animationAmplitude());
@@ -277,12 +302,17 @@ public final class Pet {
         return type;
     }
 
-    public int ownerEntityId() {
-        return ownerEntityId;
+    /** Entité qui porte le modèle (le propriétaire, sauf pour un aperçu porté par une autre entité). */
+    public Entity host() {
+        return host;
     }
 
-    public void ownerEntityId(int id) {
-        this.ownerEntityId = id;
+    public int hostEntityId() {
+        return hostEntityId;
+    }
+
+    public void hostEntityId(int id) {
+        this.hostEntityId = id;
     }
 
     /** Première pièce, montée sur le joueur en mode ATTACHED (-1 en mode FREE). */
@@ -304,74 +334,162 @@ public final class Pet {
      * Clic du propriétaire. S'il vise son compagnon (son regard passe dans la sphère qui entoure le modèle, à portée
      * de main) et que le délai depuis la dernière réaction est passé, le compagnon saute au prochain tick. Rend
      * alors la position du centre du modèle, sinon null. Le calcul se fait là où le client du propriétaire affiche
-     * le modèle : au sommet de sa hitbox, tourné de la dernière orientation envoyée.
+     * le modèle : au sommet de sa hitbox, tourné de la dernière orientation envoyée. Un aperçu porté par une autre
+     * entité ne se vise pas : le regard du propriétaire n'est pas celui qui le voit.
      */
     public synchronized double[] click() {
         UUID ownerId = owner.getUniqueId();
-        if (hidden || removed || clock < reactionReadyTick || !shown.containsKey(ownerId) || preloading.containsKey(ownerId)) {
+        if (!interactive || hidden || removed || clock < reactionReadyTick || !shown.containsKey(ownerId) || preloading.containsKey(ownerId)) {
             return null;
         }
         Location eye = owner.getEyeLocation();
         if (!attached && eye.getWorld() != freeWorld) {
             return null;
         }
+        double[] at = center();
+        double x = at[0] - eye.getX();
+        double y = at[1] - eye.getY();
+        double z = at[2] - eye.getZ();
+        org.bukkit.util.Vector look = eye.getDirection();
+        double along = x * look.getX() + y * look.getY() + z * look.getZ();
+        double radius = type.radius() * hostScale + settings.click().aimMargin();
+        if (along < 0 || along > CLICK_REACH || x * x + y * y + z * z - along * along > radius * radius) {
+            return null;
+        }
+        armReaction();
+        return at;
+    }
+
+    /**
+     * Réaction demandée par commande : la même qu'au clic du propriétaire, sans viser. Rend la position du centre du
+     * modèle, ou null si personne ne le voit, s'il se déploie encore chez son propriétaire ou si le délai depuis la
+     * dernière réaction n'est pas passé.
+     */
+    public synchronized double[] react() {
+        if (hidden || removed || clock < reactionReadyTick || shown.isEmpty() || preloading.containsKey(owner.getUniqueId())) {
+            return null;
+        }
+        double[] at = center();
+        armReaction();
+        return at;
+    }
+
+    /** La réaction part au prochain tick ; la suivante attend la fin de celle-ci et le délai de la config. */
+    private void armReaction() {
+        reactionAsked = true;
+        int reaction = interactState >= 0 ? type.states().get(interactState).length() : HOP.length * HOP_STEP;
+        reactionReadyTick = clock + Math.max(settings.click().cooldownTicks(), reaction + 2);
+    }
+
+    /**
+     * Centre du modèle là où le client l'affiche : au sommet de la hitbox du porteur (ou à la position du compagnon
+     * libre), décalé du placement tourné de la dernière orientation envoyée.
+     */
+    private double[] center() {
         Vector3d root = rootPosition();
         Vector3fc offset = type.placement().offset();
         double yaw = Math.toRadians(sentYaw);
         double cos = Math.cos(yaw);
         double sin = Math.sin(yaw);
-        double x = root.getX() + (offset.x() * cos - offset.z() * sin) * ownerScale - eye.getX();
-        double y = root.getY() + (offset.y() + frameAt(clock).offset().y()) * ownerScale - eye.getY();
-        double z = root.getZ() + (offset.x() * sin + offset.z() * cos) * ownerScale - eye.getZ();
-        org.bukkit.util.Vector look = eye.getDirection();
-        double along = x * look.getX() + y * look.getY() + z * look.getZ();
-        double radius = type.radius() * ownerScale + settings.click().aimMargin();
-        if (along < 0 || along > CLICK_REACH || x * x + y * y + z * z - along * along > radius * radius) {
-            return null;
-        }
-        reactionAsked = true;
-        int reaction = interactState >= 0 ? type.states().get(interactState).length() : HOP.length * HOP_STEP;
-        reactionReadyTick = clock + Math.max(settings.click().cooldownTicks(), reaction + 2);
-        return new double[] {x + eye.getX(), y + eye.getY(), z + eye.getZ()};
+        return new double[] {
+            root.getX() + (offset.x() * cos - offset.z() * sin) * hostScale,
+            root.getY() + (offset.y() + frameAt(clock).offset().y()) * hostScale,
+            root.getZ() + (offset.x() * sin + offset.z() * cos) * hostScale};
     }
 
     /** Premier affichage : tous ceux qui voient déjà le propriétaire, et lui-même. */
     public synchronized void start() {
-        hidden = owner.getGameMode() == GameMode.SPECTATOR || owner.isDead();
-        invisible = owner.isInvisible();
+        hidden = hostHidden();
+        invisible = host.isInvisible();
         if (!hidden) {
             queueEveryone();
         }
     }
 
-    /** Ce joueur doit-il avoir le modèle chez lui ? Le propriétaire invisible n'est vu que de lui-même, si la config le veut. */
+    /** Porteur mort ou spectateur : personne ne voit le compagnon. */
+    private boolean hostHidden() {
+        if (host instanceof Player player) {
+            return player.getGameMode() == GameMode.SPECTATOR || player.isDead();
+        }
+        return host.isDead();
+    }
+
+    /**
+     * Ce joueur doit-il avoir le modèle chez lui ? Le propriétaire invisible n'est vu que de lui-même, si la config le
+     * veut. Un aperçu n'est montré qu'à son propriétaire, même avec show_to_owner à false ; un compagnon caché à son
+     * propriétaire (il regarde un aperçu) reste montré aux autres.
+     */
     private boolean mayShowTo(UUID viewer) {
         if (viewer.equals(owner.getUniqueId())) {
-            return settings.showToOwner() && (!invisible || settings.showToOwnerWhenInvisible());
+            if (preview) {
+                return !invisible || settings.showToOwnerWhenInvisible();
+            }
+            return !hiddenFromOwner && settings.showToOwner() && (!invisible || settings.showToOwnerWhenInvisible());
         }
-        return !invisible;
+        return !preview && !invisible;
     }
 
     /** Met en attente ceux qui doivent voir le modèle et ne l'ont pas encore. */
     private void queueEveryone() {
-        for (Player viewer : owner.getTrackedBy()) {
-            if (mayShowTo(viewer.getUniqueId()) && !shown.containsKey(viewer.getUniqueId())) {
-                pending.put(viewer.getUniqueId(), viewer);
+        if (!preview) {
+            for (Player viewer : owner.getTrackedBy()) {
+                if (mayShowTo(viewer.getUniqueId()) && !shown.containsKey(viewer.getUniqueId())) {
+                    pending.put(viewer.getUniqueId(), viewer);
+                }
             }
         }
-        if (mayShowTo(owner.getUniqueId()) && !shown.containsKey(owner.getUniqueId())) {
+        // Le client du propriétaire ne peut porter le modèle que sur une entité qu'il connaît : sinon il suivra
+        // l'événement de suivi du porteur
+        if (mayShowTo(owner.getUniqueId()) && !shown.containsKey(owner.getUniqueId()) && (interactive || host.isTrackedBy(owner))) {
             pending.put(owner.getUniqueId(), owner);
         }
     }
 
-    /** Ce joueur commence à voir le propriétaire : le modèle suivra au prochain tick. */
+    /**
+     * Le propriétaire regarde un aperçu : son compagnon disparaît de chez lui (pas de chez les autres), et sa liste de
+     * passagers lui est renvoyée sans le compagnon, comme au retrait.
+     */
+    public synchronized void hideFromOwner() {
+        if (hiddenFromOwner) {
+            return;
+        }
+        hiddenFromOwner = true;
+        UUID ownerId = owner.getUniqueId();
+        pending.remove(ownerId);
+        preloading.remove(ownerId);
+        if (shown.remove(ownerId) == null) {
+            return;
+        }
+        List<PacketWrapper<?>> packets = new ArrayList<>(2);
+        packets.add(new WrapperPlayServerDestroyEntities(ids));
+        PacketWrapper<?> passengers = null;
+        if (attached && !removed) {
+            passengers = new WrapperPlayServerSetPassengers(host.getEntityId(), realPassengers());
+            packets.add(passengers);
+        }
+        Packets.send(owner, packets, passengers);
+    }
+
+    /** Fin de l'aperçu : le propriétaire retrouve son compagnon au prochain tick. */
+    public synchronized void showToOwnerAgain() {
+        if (!hiddenFromOwner) {
+            return;
+        }
+        hiddenFromOwner = false;
+        UUID ownerId = owner.getUniqueId();
+        if (!hidden && !removed && mayShowTo(ownerId) && !shown.containsKey(ownerId)) {
+            pending.put(ownerId, owner);
+        }
+    }
+
+    /** Ce joueur commence à voir le propriétaire (le porteur, pour un aperçu) : le modèle suivra au prochain tick. */
     public synchronized void track(Player viewer) {
         if (!hidden && !removed && mayShowTo(viewer.getUniqueId()) && !shown.containsKey(viewer.getUniqueId())) {
             pending.put(viewer.getUniqueId(), viewer);
         }
     }
 
-    /** Ce joueur ne voit plus le propriétaire : le modèle disparaît aussitôt de chez lui. */
+    /** Ce joueur ne voit plus le propriétaire (le porteur, pour un aperçu) : le modèle disparaît aussitôt de chez lui. */
     public synchronized void untrack(Player viewer) {
         pending.remove(viewer.getUniqueId());
         preloading.remove(viewer.getUniqueId());
@@ -411,8 +529,8 @@ public final class Pet {
             return;
         }
         hidden = false;
-        invisible = owner.isInvisible();
-        ownerScale = readOwnerScale();
+        invisible = host.isInvisible();
+        hostScale = readHostScale();
         queueEveryone();
     }
 
@@ -440,12 +558,13 @@ public final class Pet {
 
     /**
      * Retrait définitif. Si le propriétaire reste en ligne, sa liste de passagers est renvoyée sans le compagnon :
-     * UnlimitedNametags la relit et oublie l'ancienne pièce.
+     * UnlimitedNametags la relit et oublie l'ancienne pièce. Pour un aperçu, seulement si le porteur est un joueur
+     * encore là (un double retiré n'a plus de liste chez le client).
      */
     public synchronized void remove(boolean ownerStays) {
         removed = true;
         pending.clear();
-        destroyForAll(ownerStays && attached);
+        destroyForAll(ownerStays && attached && (!preview || (host instanceof Player && host.isValid())));
     }
 
     private void destroyForAll(boolean refreshPassengers) {
@@ -454,7 +573,7 @@ public final class Pet {
             packets.add(new WrapperPlayServerDestroyEntities(ids));
             PacketWrapper<?> passengers = null;
             if (refreshPassengers) {
-                passengers = new WrapperPlayServerSetPassengers(owner.getEntityId(), realPassengers());
+                passengers = new WrapperPlayServerSetPassengers(host.getEntityId(), realPassengers());
                 packets.add(passengers);
             }
             Packets.send(viewer, packets, passengers);
@@ -470,7 +589,7 @@ public final class Pet {
             reactionAsked = false;
             return;
         }
-        boolean invisibleNow = owner.isInvisible();
+        boolean invisibleNow = host.isInvisible();
         if (invisibleNow != invisible) {
             invisible = invisibleNow;
             applyInvisibility();
@@ -589,8 +708,9 @@ public final class Pet {
      * neutre et plus aucune image clé n'est envoyée : un joueur absent ne coûte plus rien à ceux qui le voient.
      */
     private void trackActivity(int now) {
-        owner.getLocation(probe);
-        // Porté par son propriétaire, le compagnon avance quand celui-ci se déplace à plat (pas quand il tourne la tête)
+        host.getLocation(probe);
+        // Porté par son propriétaire (ou par le double d'un aperçu), le compagnon avance quand celui-ci se déplace à
+        // plat (pas quand il tourne la tête)
         if (!ground && probe.getWorld() == seenWorld && Math.abs(probe.getX() - seenX) + Math.abs(probe.getZ() - seenZ) > 0.02) {
             lastMoveTick = now;
         }
@@ -669,7 +789,7 @@ public final class Pet {
      * sur lui-même pour lui faire face, sinon 0. Lu juste après trackActivity : « probe » est la position du joueur.
      */
     private float watched() {
-        if (shown.isEmpty() || !owner.isSneaking() || (!attached && probe.getWorld() != freeWorld)) {
+        if (!interactive || shown.isEmpty() || !owner.isSneaking() || (!attached && probe.getWorld() != freeWorld)) {
             return 0;
         }
         Vector3fc offset = type.placement().offset();
@@ -706,7 +826,7 @@ public final class Pet {
     private void spawnPending(int now) {
         if (!attached && freeWorld == null) {
             if (ground) {
-                resetGround(owner.getLocation(), now);
+                resetGround(host.getLocation(), now);
             } else {
                 resetFree();
             }
@@ -738,7 +858,7 @@ public final class Pet {
                 int[] riders = new int[real.length + 1];
                 System.arraycopy(real, 0, riders, 0, real.length);
                 riders[real.length] = ids[0];
-                mount = new WrapperPlayServerSetPassengers(owner.getEntityId(), riders);
+                mount = new WrapperPlayServerSetPassengers(host.getEntityId(), riders);
                 packets.add(mount);
             }
             packets.add(new WrapperPlayServerBundle());
@@ -752,9 +872,9 @@ public final class Pet {
         pending.clear();
     }
 
-    /** Vrais passagers du propriétaire (un joueur assis sur sa tête...), gardés dans la liste envoyée. */
+    /** Vrais passagers du porteur (un joueur assis sur sa tête...), gardés dans la liste envoyée. */
     private int[] realPassengers() {
-        List<Entity> passengers = owner.getPassengers();
+        List<Entity> passengers = host.getPassengers();
         int[] out = new int[passengers.size()];
         for (int i = 0; i < out.length; i++) {
             out[i] = passengers.get(i).getEntityId();
@@ -762,12 +882,13 @@ public final class Pet {
         return out;
     }
 
+    /** Sommet de la hitbox du porteur, où le client pose la première pièce (position du compagnon libre sinon). */
     private Vector3d rootPosition() {
         if (!attached) {
             return new Vector3d(freeX, freeY, freeZ);
         }
-        Location location = owner.getLocation();
-        return new Vector3d(location.getX(), location.getY() + owner.getHeight(), location.getZ());
+        Location location = host.getLocation();
+        return new Vector3d(location.getX(), location.getY() + host.getHeight(), location.getZ());
     }
 
     /**
@@ -843,35 +964,38 @@ public final class Pet {
      */
     private Affine placed(Affine pose, Animation.Frame frame) {
         PetType.Placement placement = type.placement();
-        Vector3f offset = new Vector3f(placement.offset()).add(frame.offset()).mul(ownerScale);
+        Vector3f offset = new Vector3f(placement.offset()).add(frame.offset()).mul(hostScale);
         Quaternionf rotation = new Quaternionf(placement.rotation());
         if (frame.spin() != 0) {
             rotation.rotateY((float) Math.toRadians(frame.spin()));
         }
-        return pose.placed(offset, rotation, placement.scale() * ownerScale);
+        return pose.placed(offset, rotation, placement.scale() * hostScale);
     }
 
-    /** Taille actuelle du propriétaire (1 si le suivi est coupé, ou en cas de lecture impossible : valeur gardée). */
-    private float readOwnerScale() {
-        if (!settings.followOwnerScale()) {
+    /**
+     * Taille actuelle du porteur (1 si le suivi est coupé ou si le porteur n'a pas d'attributs, valeur gardée en cas
+     * de lecture impossible).
+     */
+    private float readHostScale() {
+        if (!settings.followOwnerScale() || !(host instanceof Attributable attributes)) {
             return 1.0f;
         }
         try {
-            AttributeInstance instance = owner.getAttribute(Attribute.SCALE);
+            AttributeInstance instance = attributes.getAttribute(Attribute.SCALE);
             double value = instance == null ? 1.0 : instance.getValue();
-            return Double.isFinite(value) && value > 0 ? (float) value : ownerScale;
+            return Double.isFinite(value) && value > 0 ? (float) value : hostScale;
         } catch (RuntimeException e) {
-            return ownerScale;
+            return hostScale;
         }
     }
 
-    /** La taille du propriétaire a-t-elle changé ? Alors chaque pièce est renvoyée à la nouvelle échelle. */
+    /** La taille du porteur a-t-elle changé ? Alors chaque pièce est renvoyée à la nouvelle échelle. */
     private void syncScale() {
-        float wanted = readOwnerScale();
-        if (Math.abs(wanted - ownerScale) < SCALE_EPSILON) {
+        float wanted = readHostScale();
+        if (Math.abs(wanted - hostScale) < SCALE_EPSILON) {
             return;
         }
-        ownerScale = wanted;
+        hostScale = wanted;
         if (shown.isEmpty()) {
             return;
         }
@@ -890,23 +1014,32 @@ public final class Pet {
     }
 
     /**
-     * ATTACHED : nouvelle orientation quand le joueur a assez tourné la tête, lissée par le client. Accroupi, rien
-     * n'est envoyé (le client ne fait pas tourner un passager avec son véhicule : le compagnon garde son orientation)
-     * ; au relevé il reprend le regard du joueur en resume_smoothing_ticks, un lissage plus long que d'habitude.
+     * Le propriétaire accroupi fige l'orientation de son compagnon (qu'il porte lui-même : celle d'un aperçu porté
+     * par une autre entité suit toujours son porteur).
+     */
+    private boolean frozenBySneak() {
+        return interactive && settings.freezeTurnWhenSneaking() && owner.isSneaking();
+    }
+
+    /**
+     * ATTACHED : nouvelle orientation quand le porteur a assez tourné la tête (lacet du serveur : regard d'un joueur,
+     * rotation d'une autre entité, lus à chaque tick), lissée par le client. Accroupi, rien n'est envoyé (le client
+     * ne fait pas tourner un passager avec son véhicule : le compagnon garde son orientation) ; au relevé il reprend
+     * le regard du joueur en resume_smoothing_ticks, un lissage plus long que d'habitude.
      */
     private void turn(int now) {
         if (smoothingEndsTick != 0 && now >= smoothingEndsTick) {
             smoothingEndsTick = 0;
             sendSmoothing(turnSmoothing);
         }
-        if (settings.freezeTurnWhenSneaking() && owner.isSneaking()) {
+        if (frozenBySneak()) {
             frozen = true;
             return;
         }
         if (now < nextTurnTick) {
             return;
         }
-        float yaw = owner.getYaw();
+        float yaw = host.getYaw();
         boolean resuming = frozen;
         if (Math.abs(Location.normalizeYaw(yaw - sentYaw)) < settings.turnThreshold()) {
             frozen = false;
@@ -947,11 +1080,11 @@ public final class Pet {
         }
     }
 
-    /** FREE : la première pièce rattrape le joueur par paliers, le client lisse chaque palier. */
+    /** FREE : la première pièce rattrape le porteur par paliers, le client lisse chaque palier. */
     private void followFree(int now) {
         nextFreeTick = now + settings.freeUpdateTicks();
-        Location location = owner.getLocation();
-        double targetY = location.getY() + owner.getHeight();
+        Location location = host.getLocation();
+        double targetY = location.getY() + host.getHeight();
         double dx = location.getX() - freeX;
         double dy = targetY - freeY;
         double dz = location.getZ() - freeZ;
@@ -963,8 +1096,8 @@ public final class Pet {
             freeY += dy * k;
             freeZ += dz * k;
             // Accroupi : la position suit toujours, l'orientation reste figée ; au relevé elle rattrape le regard par paliers
-            if (!(settings.freezeTurnWhenSneaking() && owner.isSneaking())) {
-                freeYaw = Location.normalizeYaw(freeYaw + Location.normalizeYaw(owner.getYaw() - freeYaw) * k);
+            if (!frozenBySneak()) {
+                freeYaw = Location.normalizeYaw(freeYaw + Location.normalizeYaw(host.getYaw() - freeYaw) * k);
             }
         }
         sendFreePosition();
@@ -1003,7 +1136,7 @@ public final class Pet {
      */
     private void followGround(int now) {
         nextFreeTick = now + settings.freeUpdateTicks();
-        Location location = owner.getLocation();
+        Location location = host.getLocation();
         double dx = location.getX() - freeX;
         double dz = location.getZ() - freeZ;
         double flat = Math.sqrt(dx * dx + dz * dz);
@@ -1028,7 +1161,7 @@ public final class Pet {
         sendFreePosition();
     }
 
-    /** Place le compagnon juste derrière son propriétaire, au sol, tourné comme lui. */
+    /** Place le compagnon juste derrière son porteur, au sol, tourné comme lui. */
     private void resetGround(Location location, int now) {
         double yaw = Math.toRadians(location.getYaw());
         freeWorld = location.getWorld();
@@ -1042,13 +1175,13 @@ public final class Pet {
 
     /**
      * Hauteur du sol sous le compagnon : le dessus du premier bloc plein en descendant depuis un peu plus haut que
-     * les pieds du propriétaire (le compagnon monte une marche avec lui). Sans sol à six blocs (propriétaire en
-     * vol, bord du vide) ou dans un mur, il reste à la hauteur des pieds du propriétaire.
+     * les pieds du porteur (le compagnon monte une marche avec lui). Sans sol à six blocs (porteur en vol, bord du
+     * vide) ou dans un mur, il reste à la hauteur des pieds du porteur.
      */
-    private double floorUnder(Location owner, int now) {
+    private double floorUnder(Location feet, int now) {
         int x = (int) Math.floor(freeX);
         int z = (int) Math.floor(freeZ);
-        int top = (int) Math.floor(owner.getY() + 1.2);
+        int top = (int) Math.floor(feet.getY() + 1.2);
         if (x == floorX && z == floorZ && top == floorTop && now < nextFloorTick) {
             return floor;
         }
@@ -1056,8 +1189,8 @@ public final class Pet {
         floorZ = z;
         floorTop = top;
         nextFloorTick = now + GROUND_PROBE_TICKS;
-        floor = owner.getY();
-        World world = owner.getWorld();
+        floor = feet.getY();
+        World world = feet.getWorld();
         if (!world.isChunkLoaded(x >> 4, z >> 4) || top >= world.getMaxHeight() || top <= world.getMinHeight()
             || !world.getBlockAt(x, top, z).isPassable()) {
             return floor;
@@ -1074,12 +1207,12 @@ public final class Pet {
     }
 
     private void resetFree() {
-        Location location = owner.getLocation();
+        Location location = host.getLocation();
         freeWorld = location.getWorld();
         freeX = location.getX();
-        freeY = location.getY() + owner.getHeight();
+        freeY = location.getY() + host.getHeight();
         freeZ = location.getZ();
-        freeYaw = owner.getYaw();
+        freeYaw = host.getYaw();
     }
 
     /**

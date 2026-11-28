@@ -38,6 +38,7 @@ public class SHCompagnons extends JavaPlugin {
     public void onEnable() {
         instance = this;
         PluginManager pm = getServer().getPluginManager();
+        declarePermissions(pm);
 
         configManager = new ConfigManager(this);
         configManager.loadConfig();
@@ -84,6 +85,23 @@ public class SHCompagnons extends JavaPlugin {
             databaseManager.close();
         }
         instance = null;
+    }
+
+    /**
+     * Les permissions de plugin.yml que le serveur ne connaît pas encore : un chargement à chaud (PlugMan) ne les
+     * déclare pas, et une permission inconnue est refusée à qui n'est pas op. Rien à faire au démarrage du serveur.
+     */
+    private void declarePermissions(PluginManager pm) {
+        int added = 0;
+        for (org.bukkit.permissions.Permission permission : getPluginMeta().getPermissions()) {
+            if (pm.getPermission(permission.getName()) == null) {
+                pm.addPermission(permission);
+                added++;
+            }
+        }
+        if (added > 0) {
+            getLogger().info(added + " permission(s) déclarée(s) au serveur, absentes après un chargement à chaud.");
+        }
     }
 
     /**

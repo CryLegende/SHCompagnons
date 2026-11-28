@@ -51,12 +51,14 @@ public class PlayerListener implements Listener {
         plugin.getMenuCards().forget(event.getPlayer().getUniqueId());
     }
 
-    // Le propriétaire entre dans le champ d'un joueur : son modèle suit au tick suivant, après son propre paquet
+    // Le propriétaire entre dans le champ d'un joueur : son modèle suit au tick suivant, après son propre paquet. Pareil
+    // pour l'entité qui porte l'aperçu d'un joueur, quand ce joueur commence à la voir
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onTrack(PlayerTrackEntityEvent event) {
         if (event.getEntity() instanceof Player owner) {
             plugin.getPetManager().onTrack(event.getPlayer(), owner);
         }
+        plugin.getPetManager().onTrackHost(event.getPlayer(), event.getEntity());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -64,6 +66,7 @@ public class PlayerListener implements Listener {
         if (event.getEntity() instanceof Player owner) {
             plugin.getPetManager().onUntrack(event.getPlayer(), owner);
         }
+        plugin.getPetManager().onUntrackHost(event.getPlayer(), event.getEntity());
     }
 
     // Clic gauche : le client balance le bras, qu'il vise un bloc, une créature ou rien. Le compagnon n'a pas de
@@ -113,20 +116,31 @@ public class PlayerListener implements Listener {
         });
     }
 
-    // Un spectateur n'a pas de compagnon, ni pour les autres ni pour lui
+    // Un spectateur n'a pas de compagnon, ni pour les autres ni pour lui (ni celui de l'aperçu qu'il porte)
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onGameMode(PlayerGameModeChangeEvent event) {
         Player player = event.getPlayer();
         Pet pet = plugin.getPetManager().getActivePet(player.getUniqueId());
-        if (pet == null) {
+        Pet preview = plugin.getPetManager().selfPreview(player.getUniqueId());
+        if (pet == null && preview == null) {
             return;
         }
         if (event.getNewGameMode() == GameMode.SPECTATOR) {
-            pet.hide();
+            if (pet != null) {
+                pet.hide();
+            }
+            if (preview != null) {
+                preview.hide();
+            }
         } else if (player.getGameMode() == GameMode.SPECTATOR) {
             Bukkit.getScheduler().runTask(plugin, () -> {
                 if (player.isOnline() && !player.isDead()) {
-                    pet.show();
+                    if (pet != null) {
+                        pet.show();
+                    }
+                    if (preview != null) {
+                        preview.show();
+                    }
                 }
             });
         }

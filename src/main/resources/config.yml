@@ -8,13 +8,39 @@
 #   /shcompagnons set <joueur> <type>              donne un compagnon à un joueur              shcompagnons.admin.set
 #   /shcompagnons unset <joueur>                   retire le compagnon d'un joueur             shcompagnons.admin.unset
 #   /shcompagnons preview <type> [secondes]        essaie un compagnon sur soi (30 s par défaut),
-#                                                  sans rien enregistrer                       shcompagnons.admin.preview
+#                                                  visible de soi seul, sans rien enregistrer  shcompagnons.admin.preview
+#   /shcompagnons preview <joueur> <type|current> [secondes] [entité]
+#                                                  aperçu que ce joueur est seul à voir, porté
+#                                                  par lui ou par l'entité (UUID)              shcompagnons.admin.preview
+#   /shcompagnons preview stop <joueur>            arrête l'aperçu d'un joueur                 shcompagnons.admin.preview
+#   /shcompagnons react <joueur>                   le compagnon du joueur réagit comme à un
+#                                                  clic, sans qu'il le vise                    shcompagnons.admin.react
 #   /shcompagnons models                           liste les modèles importés et leur taille   shcompagnons.admin.reload
 #   /shcompagnons reload                           recharge config.yml, messages.yml, menu.yml,
-#                                                  models/                         shcompagnons.admin.reload
+#                                                  models/                                     shcompagnons.admin.reload
 #   /shcompagnons info <joueur>                    compagnon enregistré en base pour un joueur shcompagnons.admin.info
 #   Sans argument, /shcompagnons affiche les sous-commandes que vous pouvez utiliser. Tout marche depuis la console
-#   sauf preview. shcompagnons.admin donne toutes les sous-commandes.
+#   sauf preview <type> sur soi. shcompagnons.admin donne toutes les sous-commandes.
+#
+# Aperçu (preview) : le compagnon n'est montré qu'au joueur ; les autres voient toujours son vrai compagnon, que lui
+# ne voit plus jusqu'à la fin de l'aperçu. Rien n'est enregistré : placeholders, menus et bonus donnent toujours le
+# compagnon équipé. current : le compagnon équipé du joueur (sans compagnon, l'aperçu n'en montre aucun, et le vrai
+# reste caché au joueur de la même façon). [entité] : UUID d'une entité chargée du monde du joueur (son double), qui
+# porte le compagnon à sa place ; le compagnon en suit l'orientation, la taille et les déplacements (marche et
+# animations) comme ceux d'un joueur, au même endroit par rapport au sommet de sa hitbox. Sans entité, ou avec l'UUID
+# du joueur, il le porte lui-même. Durée par défaut et durée maximale : companion_settings.preview.
+# L'aperçu s'arrête à la fin de sa durée, avec preview stop, quand l'entité disparaît ou change de monde, quand le
+# joueur change de monde ou se déconnecte, à son aperçu suivant et au reload.
+# Forme de preview : avec au moins deux arguments, un premier argument qui est le pseudo d'un joueur en ligne désigne
+# ce joueur (preview <joueur> <type>...) ; sinon c'est le compagnon à essayer sur soi (preview <type> <secondes>).
+# Un joueur dont le pseudo est aussi un compagnon : preview <pseudo> <secondes> reste l'essai sur soi. stop et current
+# sont des mots réservés ; l'entité peut suivre directement le compagnon, sans durée.
+#
+# react : le compagnon que le joueur voit comme le sien (celui de son aperçu s'il en regarde un) réagit comme au clic
+# de son propriétaire, sans qu'il le vise : saut ou animation interact, son, particule et phrase, même délai entre
+# deux réactions. D'autres plugins la lancent depuis la console à chaque clic : la console ne reçoit de réponse
+# que si le joueur n'est pas en ligne.
+# Le compagnon d'un aperçu porté par une autre entité ne se vise pas, seul react le fait réagir.
 #
 # reload : si config.yml ou messages.yml est invalide, ou si config.yml ne définit plus aucun compagnon, rien n'est
 # remplacé et le message donne le fichier et l'erreur. Le compagnon d'un joueur dont le type a disparu est retiré de
@@ -25,7 +51,8 @@
 # une phrase (companion_settings.click, phrases dans messages.yml). Accroupi, le compagnon ne tourne plus avec le
 # regard : le joueur peut se tourner vers lui, et le compagnon se tourne alors vers le joueur.
 #
-# Placeholders : %shcompagnons_current_pet_type%, %shcompagnons_current_pet_displayname%.
+# Placeholders : %shcompagnons_current_pet_type%, %shcompagnons_current_pet_displayname% (compagnon équipé, jamais
+# celui d'un aperçu).
 # Menu « Mes compagnons » (cartes dans menu.yml, relu par /shcompagnons reload) : %shcompagnons_owned_amount%
 # (cartes que possède le joueur), puis pour la n-ième : %shcompagnons_owned_<n>% (compagnon du clic), _<n>_right
 # (clic droit), _<n>_variant (true si la carte a deux versions), _<n>_name, _<n>_icon, _<n>_left_name,
@@ -48,8 +75,9 @@
 #   5. Ajouter le compagnon dans pets (en bas du fichier) avec « model: <nom> » (le nom du fichier, sans
 #      l'extension) et une échelle : taille en jeu = taille d'origine x placement.scale. Pour comparer, une tête de
 #      compagnon fait 0,25 bloc (0,5 x 0,5). Ex : un modèle de 2 blocs de haut à scale 0.2 fait 0,4 bloc.
-#   6. /shcompagnons reload puis /shcompagnons preview <type> : le compagnon s'affiche sur soi 30 s, sans rien
-#      enregistrer. Ajuster placement (scale, offset, rotation), recharger, revoir. Puis /shcompagnons set.
+#   6. /shcompagnons reload puis /shcompagnons preview <type> : le compagnon s'affiche sur soi 30 s, visible de soi
+#      seul (F5 pour le voir), sans rien enregistrer. Ajuster placement (scale, offset, rotation), recharger, revoir.
+#      Puis /shcompagnons set.
 #
 #   Le modèle est recentré tout seul : placement.offset désigne la position de son centre (repère juste en dessous).
 #   On peut tourner le modèle dans l'aperçu du site avant « Get the command » : la commande suit. Le déplacer ne
@@ -222,6 +250,11 @@ companion_settings:
   # Délai avant d'afficher le compagnon d'un joueur qui se connecte (ticks)
   join_delay_ticks: 20
 
+  # Aperçus (/shcompagnons preview) : durée sans [secondes], et durée maximale qu'une commande peut demander (secondes)
+  preview:
+    default_seconds: 30
+    max_seconds: 600
+
   # Préchargement des textures (ticks). Un client télécharge la texture d'une tête la première fois qu'il l'affiche et
   # montre une tête par défaut en attendant. Le compagnon apparaît donc d'abord réduit à un point pendant ce délai,
   # le temps de télécharger ses textures et celles que ses animations afficheront, puis se déploie. Le délai s'allonge
@@ -232,6 +265,7 @@ companion_settings:
   # joueur passe sur le modèle, à portée de main. Clic gauche toujours ; clic droit seulement avec un objet en main
   # ou un bloc visé (sans cela le client n'envoie rien). Le saut est vu de tous, le son et la phrase du joueur seul.
   click:
+    # false : le clic ne fait plus réagir le compagnon (/shcompagnons react le fait toujours)
     enabled: true
     # Délai minimal entre deux réactions (ticks, 20 = 1 seconde ; jamais moins que la durée du saut, 14 ticks)
     cooldown_ticks: 40

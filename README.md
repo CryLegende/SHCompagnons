@@ -95,7 +95,7 @@ Taille en jeu = taille d'origine × `placement.scale`. Pour comparer, une tête 
 
 ### 5. Essayer, régler, donner
 
-1. `/shcompagnons reload` puis `/shcompagnons preview pierre` : le compagnon s'affiche sur soi pendant 30 s, sans rien enregistrer.
+1. `/shcompagnons reload` puis `/shcompagnons preview pierre` : le compagnon s'affiche sur soi pendant 30 s, visible de soi seul (F5 pour le voir), sans rien enregistrer.
 2. Ajuster `placement` (`scale`, `offset`, `rotation`), puis `/shcompagnons reload` et `/shcompagnons preview pierre` à nouveau.
 3. `/shcompagnons set <joueur> pierre` pour le donner.
 
@@ -167,6 +167,27 @@ Un joueur qui vise son compagnon et clique le fait sauter (un saut puis un petit
 - Réglages dans `companion_settings.click` (délai entre deux réactions, hauteur du saut, marge de visée, son par défaut, particule, affichage de la phrase) ; chaque compagnon peut avoir son son (`click.sound`, `click.pitch`).
 - Coût d'un saut : 6 images clés par entité du modèle et par joueur qui voit le compagnon, au plus une fois par `cooldown_ticks`.
 
+## Aperçu privé
+
+`/shcompagnons preview` montre un compagnon à un seul joueur, sans rien enregistrer : pour régler un modèle sur soi, ou pour qu'un joueur essaie un compagnon avant de l'acheter.
+
+- Le joueur est seul à voir l'aperçu. Les autres voient toujours son vrai compagnon ; lui ne le voit plus jusqu'à la fin de l'aperçu.
+- Rien ne change en base ni dans le compagnon équipé : `%shcompagnons_current_pet_type%`, la carte « équipé » des menus et le bonus d'exp de network donnent toujours le vrai compagnon.
+- `current` montre le compagnon équipé du joueur, et suit un changement de compagnon pendant l'aperçu. Sans compagnon équipé, l'aperçu n'en montre aucun, et le vrai reste caché au joueur de la même façon.
+- **Porteur** : le joueur lui-même, ou l'entité dont l'UUID est donné (une entité chargée de son monde, par exemple un mannequin à son image qu'il est seul à voir). Elle porte alors le compagnon chez ce joueur seulement : le compagnon suit son orientation (son lacet sur le serveur, lu à chaque tick), sa taille et ses déplacements (état `walk`, animations) comme ceux d'un joueur, à la même place par rapport au sommet de sa hitbox. Il monte sur elle dès que le client du joueur la voit, et les listes de passagers que le serveur lui envoie pour elle le gardent.
+- **Fin** : à la fin de la durée (`companion_settings.preview` : 30 s par défaut, 600 au plus), avec `preview stop`, quand le porteur disparaît ou change de monde, quand le joueur change de monde ou se déconnecte, à son aperçu suivant et à `/shcompagnons reload`. Le joueur retrouve alors son compagnon.
+- **Réaction** : `/shcompagnons react <joueur>` fait réagir le compagnon que le joueur voit comme le sien (celui de son aperçu s'il en regarde un), comme au clic de son propriétaire mais sans viser : saut ou animation `interact` pour ceux qui le voient, son, particule et phrase, même délai entre deux réactions. Un aperçu porté par une autre entité ne se vise pas, seul `react` le fait réagir. Lancée depuis la console, elle ne répond rien (sauf joueur absent).
+- **Forme de la commande** : avec au moins deux arguments, un premier argument qui est le pseudo d'un joueur en ligne désigne ce joueur ; sinon c'est le compagnon à essayer sur soi. Seule exception, pour un joueur qui tape la commande : un pseudo qui est aussi un compagnon, suivi d'une durée (`preview <pseudo> 20`), reste l'essai sur soi. `stop` et `current` sont réservés. L'entité peut suivre directement le compagnon, sans durée.
+- **Coût** : celui d'un compagnon porté, envoyé à un seul joueur ; pendant ce temps, son vrai compagnon ne lui est plus envoyé.
+
+Depuis un plugin d'essayage (console) :
+
+```text
+shcompagnons preview Steve capybara 30 <UUID du mannequin>    au début de l'essai
+shcompagnons react Steve                                      à chaque clic
+shcompagnons preview stop Steve                               à la fin
+```
+
 ## Dépendances
 
 - Obligatoires : `packetevents`
@@ -178,7 +199,10 @@ Un joueur qui vise son compagnon et clique le fait sauter (un saut puis un petit
 |---|---|---|
 | `/shcompagnons set <joueur> <type>` | Donne un compagnon et l'enregistre. | `shcompagnons.admin.set` |
 | `/shcompagnons unset <joueur>` | Retire le compagnon. | `shcompagnons.admin.unset` |
-| `/shcompagnons preview <type> [secondes]` | Essaie un compagnon sur soi (30 s), sans rien enregistrer. | `shcompagnons.admin.preview` |
+| `/shcompagnons preview <type> [secondes]` | Essaie un compagnon sur soi (30 s), visible de soi seul, sans rien enregistrer. | `shcompagnons.admin.preview` |
+| `/shcompagnons preview <joueur> <type\|current> [secondes] [entité]` | Aperçu que ce joueur est seul à voir, porté par lui ou par l'entité (UUID) : voir [Aperçu privé](#aperçu-privé). | `shcompagnons.admin.preview` |
+| `/shcompagnons preview stop <joueur>` | Arrête l'aperçu d'un joueur. | `shcompagnons.admin.preview` |
+| `/shcompagnons react <joueur>` | Le compagnon que le joueur voit comme le sien réagit comme à un clic, sans viser. | `shcompagnons.admin.react` |
 | `/shcompagnons models` | Liste les modèles importés, leur nombre d'entités (dont animées) et leur taille. | `shcompagnons.admin.reload` |
 | `/shcompagnons reload` | Recharge `config.yml`, `messages.yml` et `models/`. Si un fichier est invalide, ou si `config.yml` ne définit plus aucun compagnon, rien n'est remplacé. La base et `reseau.actif` demandent un redémarrage. | `shcompagnons.admin.reload` |
 | `/shcompagnons info <joueur>` | Compagnon enregistré en base pour un joueur (en ligne ici ou sur un autre serveur, ou UUID). | `shcompagnons.admin.info` |
@@ -187,7 +211,7 @@ Alias : `/shcompagnons`, `/compagnons`.
 
 ## Placeholders
 
-`%shcompagnons_current_pet_type%`, `%shcompagnons_current_pet_displayname%`.
+`%shcompagnons_current_pet_type%`, `%shcompagnons_current_pet_displayname%` : le compagnon équipé, jamais celui d'un aperçu.
 
 ### Menu « Mes compagnons »
 

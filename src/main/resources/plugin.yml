@@ -12,11 +12,14 @@ commands:
   shcompagnons:
     description: Administration de SHCompagnons.
     aliases: [shc, compagnons]
-    permission: shcompagnons.admin.set;shcompagnons.admin.unset;shcompagnons.admin.preview;shcompagnons.admin.reload;shcompagnons.admin.info
+    permission: shcompagnons.admin.set;shcompagnons.admin.unset;shcompagnons.admin.preview;shcompagnons.admin.react;shcompagnons.admin.reload;shcompagnons.admin.info
     usage: |
       /shcompagnons set <joueur> <type_pet>
       /shcompagnons unset <joueur>
       /shcompagnons preview <type_pet> [secondes]
+      /shcompagnons preview <joueur> <type_pet|current> [secondes] [entité]
+      /shcompagnons preview stop <joueur>
+      /shcompagnons react <joueur>
       /shcompagnons models
       /shcompagnons reload
       /shcompagnons info <joueur>
@@ -29,6 +32,7 @@ permissions:
       shcompagnons.admin.set: true
       shcompagnons.admin.unset: true
       shcompagnons.admin.preview: true
+      shcompagnons.admin.react: true
       shcompagnons.admin.reload: true
       shcompagnons.admin.info: true
   shcompagnons.admin.set:
@@ -38,7 +42,10 @@ permissions:
     description: Retirer le compagnon d'un joueur avec /shcompagnons unset.
     default: op
   shcompagnons.admin.preview:
-    description: Essayer un compagnon sur soi sans l'enregistrer avec /shcompagnons preview.
+    description: Montrer un aperçu privé d'un compagnon, sur soi ou à un joueur, avec /shcompagnons preview.
+    default: op
+  shcompagnons.admin.react:
+    description: Faire réagir le compagnon d'un joueur comme à un clic avec /shcompagnons react.
     default: op
   shcompagnons.admin.reload:
     description: Recharger la configuration avec /shcompagnons reload et lister les modèles importés avec /shcompagnons models.

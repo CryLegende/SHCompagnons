@@ -5,11 +5,13 @@ import org.Cry_Legende.sHCompagnons.config.ConfigManager;
 import org.Cry_Legende.sHCompagnons.config.PetType;
 import org.Cry_Legende.sHCompagnons.model.ModelLibrary;
 import org.Cry_Legende.sHCompagnons.network.RemotePlayers;
+import org.Cry_Legende.sHCompagnons.pet.Pet;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.util.StringUtil;
 import org.jetbrains.annotations.NotNull;
@@ -27,7 +29,10 @@ public class CompagnonCommand implements CommandExecutor, TabCompleter {
 
     /** Nom canonique de la commande : affiché dans tous les messages, jamais l'alias tapé. */
     private static final String ROOT = "shcompagnons";
-    private static final List<String> SUBCOMMANDS = List.of("set", "unset", "preview", "models", "reload", "info");
+    private static final List<String> SUBCOMMANDS = List.of("set", "unset", "preview", "react", "models", "reload", "info");
+    /** Mots réservés de preview : arrêter un aperçu, montrer le compagnon équipé. */
+    private static final String STOP = "stop";
+    private static final String CURRENT = "current";
 
     private final SHCompagnons plugin;
 
@@ -86,11 +91,15 @@ public class CompagnonCommand implements CommandExecutor, TabCompleter {
                 break;
 
             case "preview":
-                if (args.length < 2 || !(sender instanceof Player player)) {
-                    plugin.getConfigManager().sendMessage(sender, "admin_usage_preview", Map.of("{command_label}", ROOT));
+                handlePreviewCommand(sender, args);
+                break;
+
+            case "react":
+                if (args.length < 2) {
+                    plugin.getConfigManager().sendMessage(sender, "admin_usage_react", Map.of("{command_label}", ROOT));
                     return true;
                 }
-                handlePreviewCommand(player, args[1], args.length > 2 ? args[2] : null);
+                handleReactCommand(sender, args[1]);
                 break;
 
             case "models":
@@ -273,25 +282,188 @@ public class CompagnonCommand implements CommandExecutor, TabCompleter {
             }));
     }
 
-    /** Montre un compagnon sur soi quelques secondes, sans l'enregistrer : pour régler un modèle. */
-    private void handlePreviewCommand(@NotNull Player player, @NotNull String petTypeKey, String secondsArg) {
-        PetType type = plugin.getConfigManager().getPetType(petTypeKey);
-        if (type == null) {
-            plugin.getConfigManager().sendMessage(player, "admin_pet_type_not_exists", Map.of("{pet_type_key}", petTypeKey));
+    /**
+     * preview stop [joueur], preview <joueur> <type|current> [secondes] [entité], ou preview <type> [secondes] sur
+     * soi. Avec au moins deux arguments, un premier argument qui est le pseudo d'un joueur en ligne désigne ce joueur,
+     * sauf pour un joueur qui tape la commande quand ce pseudo est aussi un compagnon et que le second argument n'est
+     * ni un compagnon ni « current » (preview <type> <secondes> sur soi).
+     */
+    private void handlePreviewCommand(@NotNull CommandSender sender, @NotNull String[] args) {
+        ConfigManager config = plugin.getConfigManager();
+        if (args.length >= 2 && args[1].equalsIgnoreCase(STOP)) {
+            handlePreviewStop(sender, args.length >= 3 ? args[2] : null);
             return;
         }
-        int seconds = 30;
-        if (secondsArg != null) {
-            try {
-                seconds = Math.max(1, Math.min(600, Integer.parseInt(secondsArg)));
-            } catch (NumberFormatException ignored) {
-                // durée par défaut
-            }
+        Player target = args.length >= 3 ? Bukkit.getPlayerExact(args[1]) : null;
+        if (target != null && (!(sender instanceof Player) || isPreviewChoice(args[2]) || config.getPetType(args[1]) == null)) {
+            handlePreviewFor(sender, target, args);
+            return;
         }
+        if (!(sender instanceof Player player)) {
+            if (args.length >= 3) {
+                config.sendMessage(sender, "admin_player_not_online", Map.of("{player}", args[1]));
+            } else {
+                config.sendMessage(sender, "admin_usage_preview", Map.of("{command_label}", ROOT));
+            }
+            return;
+        }
+        if (args.length < 2 || (config.getPetType(args[1]) == null && Bukkit.getPlayerExact(args[1]) != null)) {
+            config.sendMessage(sender, "admin_usage_preview", Map.of("{command_label}", ROOT));
+            return;
+        }
+        handleSelfPreview(player, args[1], args.length > 2 ? args[2] : null);
+    }
+
+    private boolean isPreviewChoice(@NotNull String arg) {
+        return arg.equalsIgnoreCase(CURRENT) || plugin.getConfigManager().getPetType(arg) != null;
+    }
+
+    /** Montre un compagnon sur soi quelques secondes, visible de soi seul et sans l'enregistrer : pour régler un modèle. */
+    private void handleSelfPreview(@NotNull Player player, @NotNull String petTypeKey, String secondsArg) {
+        PetType type = plugin.getConfigManager().getPetType(petTypeKey);
+        if (type == null) {
+            sendUnknownType(player, petTypeKey);
+            return;
+        }
+        int seconds = previewSeconds(secondsArg);
         plugin.getPetManager().preview(player, type, seconds);
         plugin.getConfigManager().sendMessage(player, "admin_preview_start", Map.of(
             "{pet_display_name}", type.displayName(),
             "{seconds}", String.valueOf(seconds)));
+    }
+
+    /**
+     * Aperçu pour un joueur, que lui seul voit, porté par lui ou par l'entité donnée (UUID d'une entité chargée de son
+     * monde ; son propre UUID revient à ne rien donner). L'entité peut suivre directement le compagnon, sans durée.
+     */
+    private void handlePreviewFor(@NotNull CommandSender sender, @NotNull Player target, @NotNull String[] args) {
+        ConfigManager config = plugin.getConfigManager();
+        boolean current = args[2].equalsIgnoreCase(CURRENT);
+        PetType type;
+        if (current) {
+            Pet equipped = plugin.getPetManager().getActivePet(target.getUniqueId());
+            type = equipped == null ? null : equipped.type();
+        } else {
+            type = config.getPetType(args[2]);
+            if (type == null) {
+                sendUnknownType(sender, args[2]);
+                return;
+            }
+        }
+        String secondsArg = null;
+        String entityArg = null;
+        if (args.length == 4 && !isInteger(args[3]) && isUuid(args[3])) {
+            entityArg = args[3];
+        } else if (args.length >= 4) {
+            secondsArg = args[3];
+            entityArg = args.length >= 5 ? args[4] : null;
+        }
+        Entity host = target;
+        if (entityArg != null) {
+            if (!isUuid(entityArg)) {
+                config.sendMessage(sender, "admin_preview_entity_invalid", Map.of("{entity}", entityArg));
+                return;
+            }
+            UUID uuid = UUID.fromString(entityArg);
+            if (!uuid.equals(target.getUniqueId())) {
+                Entity found = target.getWorld().getEntity(uuid);
+                if (found == null || !found.isValid()) {
+                    config.sendMessage(sender, "admin_preview_entity_not_found", Map.of("{entity}", entityArg, "{player}", target.getName()));
+                    return;
+                }
+                host = found;
+            }
+        }
+        int seconds = previewSeconds(secondsArg);
+        plugin.getPetManager().preview(target, type, current, seconds, host);
+        if (type == null) {
+            config.sendMessage(sender, "admin_preview_player_start_none", Map.of(
+                "{player}", target.getName(),
+                "{seconds}", String.valueOf(seconds)));
+        } else {
+            config.sendMessage(sender, "admin_preview_player_start", Map.of(
+                "{pet_display_name}", type.displayName(),
+                "{player}", target.getName(),
+                "{seconds}", String.valueOf(seconds)));
+        }
+    }
+
+    /** preview stop <joueur> ; sans joueur, celui qui tape la commande arrête le sien. */
+    private void handlePreviewStop(@NotNull CommandSender sender, String playerName) {
+        Player target = playerName != null ? Bukkit.getPlayerExact(playerName) : sender instanceof Player self ? self : null;
+        if (target == null) {
+            if (playerName != null) {
+                plugin.getConfigManager().sendMessage(sender, "admin_player_not_online", Map.of("{player}", playerName));
+            } else {
+                plugin.getConfigManager().sendMessage(sender, "admin_usage_preview", Map.of("{command_label}", ROOT));
+            }
+            return;
+        }
+        boolean stopped = plugin.getPetManager().stopPreview(target);
+        plugin.getConfigManager().sendMessage(sender, stopped ? "admin_preview_stopped" : "admin_preview_none",
+            Map.of("{player}", target.getName()));
+    }
+
+    /**
+     * Le compagnon que le joueur voit comme le sien réagit comme à un clic. D'autres plugins la lancent à chaque clic
+     * depuis la console : seul un joueur qui la tape reçoit une réponse.
+     */
+    private void handleReactCommand(@NotNull CommandSender sender, @NotNull String playerName) {
+        Player target = Bukkit.getPlayerExact(playerName);
+        if (target == null) {
+            plugin.getConfigManager().sendMessage(sender, "admin_player_not_online", Map.of("{player}", playerName));
+            return;
+        }
+        boolean reacted = plugin.getPetManager().react(target);
+        if (sender instanceof Player) {
+            plugin.getConfigManager().sendMessage(sender, reacted ? "admin_react_done" : "admin_react_none",
+                Map.of("{player}", target.getName()));
+        }
+    }
+
+    /** Durée d'un aperçu : celle donnée, bornée de 1 à preview.max_seconds, ou preview.default_seconds. */
+    private int previewSeconds(String secondsArg) {
+        ConfigManager.Settings settings = plugin.getConfigManager().getSettings();
+        int seconds = settings.previewDefaultSeconds();
+        if (secondsArg != null) {
+            try {
+                seconds = Integer.parseInt(secondsArg);
+            } catch (NumberFormatException ignored) {
+                // durée par défaut
+            }
+        }
+        return Math.max(1, Math.min(settings.previewMaxSeconds(), seconds));
+    }
+
+    /** Type inconnu, suivi des types disponibles. */
+    private void sendUnknownType(@NotNull CommandSender sender, @NotNull String petTypeKey) {
+        plugin.getConfigManager().sendMessage(sender, "admin_pet_type_not_exists", Map.of("{pet_type_key}", petTypeKey));
+        java.util.Set<String> availableTypes = plugin.getConfigManager().getPetTypes();
+        if (!availableTypes.isEmpty()) {
+            // Pas de préfixe : suite du message précédent
+            sender.sendMessage(plugin.getConfigManager().getMessage("admin_available_types_info", Map.of("{types_list}", String.join(", ", availableTypes))));
+        }
+    }
+
+    private static boolean isInteger(@NotNull String arg) {
+        try {
+            Integer.parseInt(arg);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private static boolean isUuid(@NotNull String arg) {
+        if (arg.length() != 36) {
+            return false;
+        }
+        try {
+            UUID.fromString(arg);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     /** Modèles du dossier models/ : nom, nombre d'entités (dont animées) et taille d'origine. */
@@ -326,9 +498,9 @@ public class CompagnonCommand implements CommandExecutor, TabCompleter {
 
         if (args.length == 1) {
             options.addAll(usableSubcommands(sender));
-        } else if (args.length == 2 && args[0].equalsIgnoreCase("preview")) {
+        } else if (args[0].equalsIgnoreCase("preview")) {
             if (sender.hasPermission("shcompagnons.admin.preview")) {
-                options.addAll(plugin.getConfigManager().getPetTypes());
+                previewOptions(sender, args, options);
             }
         } else if (args.length == 2) {
             String subCommand = args[0].toLowerCase(Locale.ROOT);
@@ -339,6 +511,8 @@ public class CompagnonCommand implements CommandExecutor, TabCompleter {
                         options.addAll(plugin.getRemotePlayers().names());
                     }
                 }
+            } else if (subCommand.equals("react") && sender.hasPermission("shcompagnons.admin.react")) {
+                options.addAll(Bukkit.getOnlinePlayers().stream().map(Player::getName).collect(Collectors.toList()));
             }
         } else if (args.length == 3) {
             if (args[0].equalsIgnoreCase("set")) {
@@ -350,5 +524,29 @@ public class CompagnonCommand implements CommandExecutor, TabCompleter {
         StringUtil.copyPartialMatches(args[args.length - 1], options, completions);
         Collections.sort(completions);
         return completions;
+    }
+
+    /**
+     * preview : compagnons (sur soi), joueurs et stop, puis selon le premier argument les joueurs à arrêter, les
+     * compagnons et current pour un joueur, et l'UUID de l'entité visée par celui qui tape la commande.
+     */
+    private void previewOptions(@NotNull CommandSender sender, @NotNull String[] args, @NotNull List<String> options) {
+        List<String> players = Bukkit.getOnlinePlayers().stream().map(Player::getName).collect(Collectors.toList());
+        boolean forPlayer = args.length >= 3 && Bukkit.getPlayerExact(args[1]) != null;
+        if (args.length == 2) {
+            options.addAll(players);
+            options.add(STOP);
+            if (sender instanceof Player) {
+                options.addAll(plugin.getConfigManager().getPetTypes());
+            }
+        } else if (args.length == 3 && args[1].equalsIgnoreCase(STOP)) {
+            options.addAll(players);
+        } else if (args.length == 3 && forPlayer) {
+            options.addAll(plugin.getConfigManager().getPetTypes());
+            options.add(CURRENT);
+        } else if (args.length == 5 && forPlayer && sender instanceof Player player) {
+            Entity aimed = player.getTargetEntity(8);
+            options.add((aimed != null ? aimed : player).getUniqueId().toString());
+        }
     }
 }

@@ -59,7 +59,9 @@ public class ConfigManager {
         int joinDelayTicks,
         int preloadTicks,
         Click click,
-        double groundDistance
+        double groundDistance,
+        int previewDefaultSeconds,
+        int previewMaxSeconds
     ) {
     }
 
@@ -212,7 +214,9 @@ public class ConfigManager {
             Math.max(1, section.getInt("join_delay_ticks", 20)),
             Math.max(0, Math.min(60, section.getInt("preload_ticks", 12))),
             readClick(section.getConfigurationSection("click")),
-            clamp(section.getDouble("ground_follow.distance", 1.6), 0.5, 8.0));
+            clamp(section.getDouble("ground_follow.distance", 1.6), 0.5, 8.0),
+            Math.max(1, section.getInt("preview.default_seconds", 30)),
+            Math.max(1, section.getInt("preview.max_seconds", 600)));
     }
 
     private Click readClick(@Nullable ConfigurationSection section) {
