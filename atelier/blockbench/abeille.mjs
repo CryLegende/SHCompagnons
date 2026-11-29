@@ -22,7 +22,7 @@ export default {
     ],
     animations: {
         idle: { length: IDLE, bones: mix(regarde('corps', IDLE, 10, 3), bat('aileD', 'aileG', 16, IDLE, 12), tic('antenneD', [0, 0, -20], 2.6), tic('antenneG', [0, 0, 20], 4.4), balance('fleur', [0, 0, 6], IDLE, { tours: 2 })) },
-        walk: { length: 0.3, bones: mix(tient('corps', [-12, 0, 0]), tient('fleur', [24, 0, 0]), bat('aileD', 'aileG', 22, 0.3)) },
+        walk: { length: 0.3, bones: mix(tient('corps', [-12, 0, 0]), tient('fleur', [24, 0, 0]), bat('aileD', 'aileG', 22, 0.3, 1, 0, 0.25)) },
         interact: {
             length: 2.0, loop: false,
             bones: mix(bat('aileD', 'aileG', 26, 1.6, 10), {

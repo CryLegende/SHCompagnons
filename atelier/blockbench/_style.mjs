@@ -9,7 +9,7 @@
 export const COMMUN = { k: { c: '#2b1b12' }, b: '#ef9c88' };
 
 /** Durées types (secondes) : repos (deux respirations, un regard de chaque côté), pas. */
-export const IDLE = 6, WALK = 0.7;
+export const IDLE = 6, WALK = 1.0;
 export const QUATRE = ['patteAvD', 'patteArG', 'patteAvG', 'patteArD'];
 export const DEUX = ['jambeD', 'jambeG'];
 
@@ -30,13 +30,19 @@ export function visage(fond, { ligne = 1, yeux = [1, 6], joues = true, oeil = 'k
 /** Visage plat des références : yeux rapprochés (colonnes 2 et 5), au milieu de la face. Pour un objet, un oiseau, une créature sans museau. */
 export const frimousse = (fond, options = {}) => visage(fond, { ligne: 3, yeux: [2, 5], ...options });
 
+import { cumule } from '../vie.mjs';
+import { piste, onde, decale, volume } from './_courbes.mjs';
+
 const round = (t) => Math.round(t * 20) / 20;
-/** Réunit des animations d'os ({ os: { rotation, position, scale } }) en une seule. */
+/**
+ * Réunit des animations d'os ({ os: { rotation, position, scale } }) en une seule. Deux briques sur le même canal du
+ * même os s'ajoutent (rotations et déplacements s'additionnent, échelles se multiplient) au lieu de s'entrelacer.
+ */
 export function mix(...parts) {
     const out = {};
     for (const part of parts) for (const [os, channels] of Object.entries(part || {})) {
         out[os] = out[os] || {};
-        for (const [channel, keys] of Object.entries(channels)) out[os][channel] = [...(out[os][channel] || []), ...keys].sort((a, b) => a[0] - b[0]);
+        for (const [channel, keys] of Object.entries(channels)) out[os][channel] = out[os][channel] ? cumule(out[os][channel], keys, channel) : [...keys].sort((a, b) => a[0] - b[0]);
     }
     return out;
 }
@@ -57,10 +63,10 @@ export function respire(os = 'ventre', duree = IDLE, tours = 2, k = 0.045) {
     for (let i = 0; i <= tours * 2; i++) keys.push([round(i * step), i % 2 ? [1 + k / 2, 1 + k, 1] : [1, 1, 1]]);
     return { [os]: { scale: keys } };
 }
-/** Regard : la tête tourne d'un côté, y reste, revient, puis de l'autre. */
+/** Regard : la tête tourne d'un côté en dépassant un peu, se pose, y reste, revient, puis de l'autre. */
 export function regarde(os = 'tete', duree = IDLE, angle = 9, penche = 2) {
-    const u = duree / 6;
-    return { [os]: { rotation: [[0, [0, 0, 0]], [round(0.5 * u), [0, angle, penche]], [round(2 * u), [0, angle, penche]], [round(2.5 * u), [0, 0, 0]], [round(3.5 * u), [0, -angle, -penche]], [round(5 * u), [0, -angle, -penche]], [round(5.5 * u), [0, 0, 0]]] } };
+    const u = duree / 6, d = (k) => [0, angle * k, penche * k];
+    return { [os]: { rotation: [[0, [0, 0, 0]], [round(0.5 * u), d(1.12)], [round(0.8 * u), d(1)], [round(2 * u), d(1)], [round(2.5 * u), [0, 0, 0]], [round(3.5 * u), d(-1.12)], [round(3.8 * u), d(-1)], [round(5 * u), d(-1)], [round(5.5 * u), [0, 0, 0]]] } };
 }
 /** Tic : un os frémit deux fois (oreille, queue, antenne), à partir de « debut ». */
 export function tic(os, v, debut) {
@@ -80,18 +86,43 @@ export function flotte(os, h, duree, depart = 0, derive = 0) {
     for (const t of times) { const [pos, k] = at(((t - depart) % 1 + 1) % 1 || (t === 1 && depart === 0 ? 1 : 0)); position.push([round(t * duree), pos]); scale.push([round(t * duree), [k, k, k]]); }
     return { [os]: { position, scale } };
 }
-/** Pattes qui pendent et se balancent doucement, en alternance (le compagnon flotte : elles ne restent pas figées). */
+/** Pattes qui pendent et se balancent doucement, chacune à son rythme (le compagnon flotte : elles ne restent pas figées). */
 export function pendouille(pattes = QUATRE, angle = 7, duree = IDLE, tours = 2) {
-    return mix(...pattes.map((os, i) => balance(os, [angle, 0, 0], duree, { tours, phase: Math.floor(i / (pattes.length / 2)) % 2 })));
+    const periode = duree / tours;
+    return mix(...pattes.map((os, i) => ({ [os]: { rotation: onde([0, 0, 0], [angle, 0, 0], duree, tours, (i * periode) / pattes.length + (i % 2) * periode / 2) } })));
 }
-/** Pattes qui pédalent quand le compagnon avance : même va-et-vient, plus ample et plus rapide. */
+/**
+ * Pattes quand le compagnon avance. Quatre pattes : brasse dans l'air, les quatre poussent ensemble vers l'arrière
+ * (un tiers du cycle), reviennent lentement, les pattes arrière un tick après ; le corps monte pendant la poussée et
+ * redescend, le ventre s'étire en haut et s'écrase en bas (os facultatifs « ?corps » et « ?ventre », voir vie.mjs).
+ * Une seule montée par cycle : tout ce que porte le corps bouge aux mêmes instants, ce qui coûte peu de poses.
+ * Deux jambes (ou plus de quatre) : en alternance, le corps monte à chaque pas.
+ */
 export function pedale(pattes = QUATRE, angle = 26, duree = WALK) {
-    return mix(...pattes.map((os, i) => balance(os, [angle, 0, 0], duree, { phase: Math.floor(i / (pattes.length / 2)) % 2 })));
+    if (pattes.length === 4) {
+        const A = angle * 1.15, P = 0.32 * duree;
+        const coup = piste([A, 0, 0]).va([-A, 0, 0], P, 'douce').va([A, 0, 0], duree - P, 'douce').jusqua(duree).cles;
+        const apres = decale(coup, duree, 0.05);
+        const temps = (de, vers) => piste(de).va(vers, P, 'vive').va(de, duree - P, 'douce').jusqua(duree).cles;
+        const out = {};
+        pattes.forEach((os) => { out[os] = { rotation: /Ar/.test(os) ? apres : coup }; });
+        out['?corps'] = { rotation: temps([-1.5, 0, 0], [2, 0, 0]), position: temps([0, -0.25, 0], [0, 0.45, 0]) };
+        out['?ventre'] = { scale: temps(volume(0.97), volume(1.035)) };
+        return out;
+    }
+    const out = mix(...pattes.map((os, i) => balance(os, [angle, 0, 0], duree, { phase: Math.floor(i / (pattes.length / 2)) % 2 })));
+    if (pattes.length === 2) out['?corps'] = { position: onde([0, 0.2, 0], [0, 0.2, 0], duree, 2, 0) };
+    return out;
 }
-/** Battement de deux ailes ou de deux bras, en miroir (axe z : vers le haut et vers le bas). */
-export function bat(droite, gauche, angle, duree, tours = 1, repos = 0) {
+/**
+ * Battement de deux ailes ou de deux bras, en miroir (axe z : vers le haut et vers le bas). corps (pixels, en vol
+ * seulement) : le corps monte juste après chaque coup d'aile vers le bas et redescend quand les ailes remontent.
+ */
+export function bat(droite, gauche, angle, duree, tours = 1, repos = 0, corps = 0) {
     const keys = (sign) => { const out = [], step = duree / tours / 2; for (let i = 0; i <= tours * 2; i++) out.push([round(i * step), [0, 0, sign * (repos + (i % 2 ? angle : -angle))]]); return out; };
-    return { [droite]: { rotation: keys(1) }, [gauche]: { rotation: keys(-1) } };
+    const out = { [droite]: { rotation: keys(1) }, [gauche]: { rotation: keys(-1) } };
+    if (corps) out['?corps'] = { position: onde([0, corps / 2, 0], [0, corps / 2, 0], duree, tours, duree / tours / 2 + 0.05) };
+    return out;
 }
 /** Réaction par défaut : un saut de joie, puis le corps se dandine. Durée 1,4 s. */
 export function joie(os = 'corps', hauteur = 2, angle = 8) {

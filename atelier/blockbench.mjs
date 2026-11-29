@@ -11,7 +11,8 @@
 //   --zoom            images des états deux fois plus grandes ; --etats=interact,walk : seulement ces états
 //   --echelle=0.4     échelle de jeu forcée, finale (sinon celle de la description, sinon calculée : voir CORPS), les deux
 //                     multipliées par TAILLE (1,2) ou par le `taille:` de la description
-//   --tolerance=0.15  écart accepté (pixels du modèle) entre le mouvement voulu et celui que le client affichera
+//   --precision=0.2   écart accepté (pixels du jeu) entre le mouvement voulu et celui que le client affichera
+//   --tolerance=0.15  le même écart en pixels du modèle (remplace --precision)
 //   --sans-rendu      conversion seule
 //   --livrer          copie les fichiers de modèle dans ../src/main/resources/models/ et écrit sortie/echelles.json
 import { execFileSync } from 'node:child_process';
@@ -59,15 +60,19 @@ for (const arg of names) {
         def = (await import(pathToFileURL(source).href + '?v=' + Date.now())).default;
         writeFileSync(file, JSON.stringify(project(def)));
     }
-    const made = convert(JSON.parse(readFileSync(file, 'utf8')), textures, { name, tolerance: option('tolerance', 0.15) });
+    const bb = JSON.parse(readFileSync(file, 'utf8'));
+    let made = convert(bb, textures, { name, tolerance: option('tolerance', 0.15) });
+    const factor = def && def.taille ? def.taille : TAILLE;
+    const scale = text('echelle') !== null ? option('echelle')
+        : def && def.scale ? Math.round(def.scale * factor * 1000) / 1000 : Math.round(CORPS * factor / made.body * 100) / 100;
+    // Tolérance en pixels du jeu (--precision, 0,2 par défaut) : la même finesse à l'écran quelle que soit la taille du
+    // compagnon. --tolerance (pixels du modèle) la remplace.
+    if (text('tolerance') === null) made = convert(bb, textures, { name, tolerance: option('precision', 0.2) / scale });
     writeFileSync(join(OUT, name + '.txt'), made.text);
     for (const [sha, png] of Object.entries(made.skins)) writeFileSync(join(OUT, 'peaux', sha + '.png'), png);
     skinsOf[name] = Object.keys(made.skins);
     const todo = Object.keys(made.skins).filter((sha) => !textures[sha]).length;
     missing += todo;
-    const factor = def && def.taille ? def.taille : TAILLE;
-    const scale = text('echelle') !== null ? option('echelle')
-        : def && def.scale ? Math.round(def.scale * factor * 1000) / 1000 : Math.round(CORPS * factor / made.body * 100) / 100;
     const cost = (s) => s.perSecond.toFixed(1);
     console.log(name.padEnd(20) + String(made.parts).padStart(3) + ' pièces, ' + Object.keys(made.skins).length + ' peaux' + (todo ? ' (' + todo + ' à téléverser)' : '') + ', échelle ' + scale
         + ' — ' + made.states.map((s) => s.name + ' ' + cost(s) + '/s').join(', '));

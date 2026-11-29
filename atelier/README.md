@@ -50,6 +50,8 @@ node atelier.mjs --planche=anim sortie/canard:0.58:180:0,10,20,30
 
 Le client va en ligne droite et à vitesse constante d'une pose à la suivante. Pour qu'un mouvement parte et arrive en douceur, `kit.mjs` et `animer.mjs` ajoutent des poses intermédiaires dont l'avancée suit une courbe en S, dès qu'un mouvement dure 8 ticks (`lineaire: true` sur une animation ou `sec: true` sur une pose gardent le trajet droit : orbite, saut). Une animation joue son mouvement puis laisse le modèle au repos jusqu'à la fin de son cycle : la dernière pose ramène à la pose de base bien avant `loop`.
 
+Pour les modèles faits dans Blockbench, `vie.mjs` fait ce travail pour toutes les descriptions (courbes monotones tick par tick, pièces légères qui traînent, corps qui monte en marchant) et `blockbench.mjs` ne garde que les poses nécessaires à 0,2 pixel du jeu près (`--precision`, ou `--tolerance` en pixels du modèle).
+
 ## Tailles et icônes
 
 ```text

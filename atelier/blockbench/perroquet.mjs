@@ -26,7 +26,7 @@ export default {
     ],
     animations: {
         idle: { length: IDLE, bones: mix(respire('ventre', IDLE, 2, 0.035), regarde(undefined, IDLE, 12, 5), balance('queue', [5, 0, 0], IDLE, { tours: 2 }), bat('aileD', 'aileG', 5, IDLE, 2), pendouille(DEUX, 8)) },
-        walk: { length: 0.5, bones: mix(tient('corps', [-10, 0, 0]), bat('aileD', 'aileG', 26, 0.5, 1, 38), tient('queue', [18, 0, 0])) },
+        walk: { length: 0.5, bones: mix(tient('corps', [-10, 0, 0]), bat('aileD', 'aileG', 26, 0.5, 1, 38, 0.4), tient('queue', [18, 0, 0])) },
         interact: {
             length: 1.6, loop: false,
             bones: mix(bat('aileD', 'aileG', 10, 1.2, 3, 72), balance('root', [0, 0, 9], 1.2, { tours: 3 }), {

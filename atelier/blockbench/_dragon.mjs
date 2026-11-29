@@ -27,7 +27,7 @@ export function dragon({ name, title, palette, plus = { bones: {}, cubes: [] }, 
         ],
         animations: {
             idle: { length: IDLE, bones: mix(respire('ventre', IDLE, 2, 0.04), regarde(undefined, IDLE, 9, 3), bat('aileD', 'aileG', 13, IDLE, 5), balance('queue', [0, 9, 0], IDLE, { tours: 2 }), balance('pieds', [7, 0, 0], IDLE, { tours: 2 }), anim.idle) },
-            walk: { length: WALK, bones: mix(tient('corps', [-10, 0, 0]), tient('tete', [8, 0, 0]), bat('aileD', 'aileG', 24, WALK, 2), tient('queue', [-14, 0, 0]), tient('pieds', [22, 0, 0]), anim.walk) },
+            walk: { length: WALK, bones: mix(tient('corps', [-10, 0, 0]), tient('tete', [8, 0, 0]), bat('aileD', 'aileG', 24, WALK, 2, 0, 0.5), tient('queue', [-14, 0, 0]), tient('pieds', [22, 0, 0]), anim.walk) },
             interact,
         },
     };

@@ -28,7 +28,7 @@ export default {
     ],
     animations: {
         idle: { length: IDLE, bones: mix(respire('ventre', IDLE, 2, 0.04), regarde(undefined, IDLE, 12, 0), tic('queue', [-14, 0, 0], 2.7), bat('aileD', 'aileG', 5, IDLE, 2), { tete: { position: [[4.2, [0, 0, 0]], [4.35, [0, -1, -0.6]], [4.5, [0, 0, 0]], [4.65, [0, -1, -0.6]], [4.8, [0, 0, 0]]] } }) },
-        walk: { length: WALK, bones: mix(tient('root', [-6, 0, 0]), balance('tete', [0, 0, 0.7], WALK, { canal: 'position' }), bat('aileD', 'aileG', 10, WALK, 1, 14)) },
+        walk: { length: WALK, bones: mix(tient('root', [-6, 0, 0]), balance('tete', [0, 0, 0.7], WALK, { canal: 'position' }), bat('aileD', 'aileG', 10, WALK, 1, 14, 0.3)) },
         interact: {
             length: 2.0, loop: false,
             bones: {

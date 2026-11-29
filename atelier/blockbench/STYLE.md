@@ -56,13 +56,16 @@ Beaucoup de leurs modèles tiennent en 5 à 12 cubes (29 sur 48) : la personnali
 ### Animations
 | État | Quand | Contenu |
 |---|---|---|
-| `idle` (6 s) | il flotte, immobile | respiration, regard, un tic, pattes qui se balancent, l'accessoire qui vit |
-| `walk` (0,7 s) | son propriétaire avance | pattes qui pédalent, corps penché, accessoire qui ballotte |
-| `interact` (1,2 à 2 s) | clic du propriétaire | la réaction de l'idée, qui finit dans la pose de repos |
+| `idle` (6 s) | il flotte, immobile | respiration, regard qui dépasse un peu puis se pose, un tic, pattes qui se balancent chacune à son rythme, l'accessoire qui vit |
+| `walk` (1 s) | son propriétaire avance | quatre pattes : brasse dans l'air (poussée ensemble, retour lent), le corps monte et s'étire, redescend et s'écrase ; deux jambes : en alternance, le corps monte à chaque pas ; ailes : le corps monte après chaque coup d'aile |
+| `interact` (1,2 à 2 s) | clic du propriétaire | la réaction de l'idée, avec élan avant le geste, qui finit dans la pose de repos |
 
-- Mouvements en ligne droite entre deux poses (`balance`) : deux paquets par pièce et par cycle. Une pose tenue pendant tout un état (`tient`) ne coûte rien.
+- Rien en ligne droite (29 novembre 2026, sur la comparaison avec un pet du commerce) : `vie.mjs` passe chaque description en courbes avant d'écrire le projet. Les poses écrites restent des poses, le trajet entre elles accélère et ralentit, s'arrête en douceur aux extrêmes, sans dépassement parasite. Les pièces légères portées par une autre (oreilles, queue, antennes, feuille, pompon, plume, mèche, ruban, moustaches, branchies, bonnet) traînent derrière leur porteur. `auto: false` sur une animation faite à la main avec `_courbes.mjs` (Capybara) la soustrait à la traîne et aux os facultatifs.
+- Pour un geste travaillé (élan, dépassement, ressort, pièce qui suit en retard) : `_courbes.mjs` (`piste().va().elan().ressort()`, `onde`, `decale`, `traine`). Le Capybara en est l'exemple.
+- Tout ce que porte le corps doit bouger aux mêmes instants : une pièce paie une pose à chaque instant où sa courbe change, pas à chaque couche. Une seule montée du corps par cycle de marche (la brasse) coûte deux fois moins que deux.
+- Deux briques sur le même os s'additionnent (`mix`). Une pose tenue pendant tout un état (`tient`) ne coûte rien.
 - Un os qui s'étire (respiration, gelée d'un slime) ne porte que des cubes droits : une pièce penchée posée dessus se déforme en biais. La mettre sur un os voisin qui suit le mouvement sans s'étirer (os `dessus` des slimes).
-- Viser moins de 12 paquets par seconde au repos et moins de 25 en avançant (affichés par `blockbench.mjs`).
+- Coût affiché par `blockbench.mjs` à la précision de 0,2 pixel du jeu (`--precision`) : viser moins de 15 paquets par seconde au repos et moins de 50 en avançant.
 
 ## Fiches des compagnons
 

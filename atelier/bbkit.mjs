@@ -27,6 +27,7 @@
 // Une face peut aussi être donnée pixel par pixel ({ px: [64 couleurs] }) : tête officielle d'un personnage du jeu.
 import { createHash } from 'node:crypto';
 import { encodePng } from './png.mjs';
+import { vie } from './vie.mjs';
 
 const FACES = ['north', 'east', 'south', 'west', 'up', 'down'];
 function hash32(text) { let h = 2166136261; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -49,6 +50,7 @@ function expand(face, where) {
 
 /** Projet Blockbench (objet à écrire en JSON) d'une description. */
 export function project(def) {
+    def = vie(def);
     const noise = def.noise === undefined ? 0.03 : def.noise, grad = def.grad === undefined ? 0.06 : def.grad;
     // Texture : une case de 8 x 8 par face, 16 cases par ligne
     const tiles = [];
