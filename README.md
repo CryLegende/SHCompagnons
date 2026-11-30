@@ -4,7 +4,7 @@
 
 # SHCompagnons
 
-*Compagnons en entités d'affichage, envoyés en paquets et animés par le client.*
+*Compagnons en entités d'affichage envoyées par paquets, déplacés et animés par le client.*
 
 <img src="https://img.shields.io/badge/Paper-26.3-f2a900?style=for-the-badge" alt="Paper 26.3"> <img src="https://img.shields.io/badge/Java-25-e76f00?style=for-the-badge" alt="Java 25"> <img src="https://img.shields.io/badge/SkyHand-Opale%20%C2%B7%20Lobby-3aa655?style=for-the-badge" alt="SkyHand Opale · Lobby">
 
@@ -14,7 +14,13 @@
 
 ## Présentation
 
-Un compagnon accompagne son propriétaire : une tête de joueur (avec ou sans textures successives) ou n'importe quel modèle importé de [block-display.com](https://block-display.com/browse) / BDEngine. Utilisé sur : **Opale · Lobby**.
+Compagnons en entités d'affichage envoyées par paquets, déplacés et animés par le client.
+
+Un compagnon accompagne son propriétaire : une tête de joueur (avec ou sans textures successives) ou n'importe quel modèle importé de [block-display.com](https://block-display.com/browse) / BDEngine.
+
+Utilisé sur : **Opale · Lobby**.
+
+## Fonctionnement
 
 Le modèle n'existe que chez les joueurs (entités `item_display`, `block_display`, `text_display` envoyées en paquets, aucune entité côté serveur) :
 
@@ -23,7 +29,7 @@ Le modèle n'existe que chez les joueurs (entités `item_display`, `block_displa
 
 Le serveur n'envoie ensuite que l'orientation quand le joueur tourne la tête (lissée par le client), les images clés des animations (le client fait le trajet entre deux images) et les changements de texture.
 
-Un modèle peut animer ses propres pièces (ailes qui battent, oreilles, bras qui salue, yeux qui clignent) en plus du mouvement d'ensemble du compagnon : voir [Animer les pièces d'un modèle](#animer-les-pièces-dun-modèle). Le jar fournit 39 modèles animés : 26 faits pour SkyHand, 13 repris de block-display.com. Les joueurs qui voient un compagnon sont exactement ceux qui voient son propriétaire (événements de suivi de Paper), plus le propriétaire lui-même : aucun parcours des joueurs à chaque tick.
+Un modèle peut animer ses propres pièces (ailes qui battent, oreilles, bras qui salue, yeux qui clignent) en plus du mouvement d'ensemble du compagnon : voir [Animer les pièces d'un modèle](#animer-les-pièces-dun-modèle). Le jar fournit 58 modèles animés, tous faits pour SkyHand. Les joueurs qui voient un compagnon sont exactement ceux qui voient son propriétaire (événements de suivi de Paper), plus le propriétaire lui-même : aucun parcours des joueurs à chaque tick.
 
 Le compagnon suit la **taille** de son propriétaire (attribut `scale` : potion, élixir géant ou minuscule) : décalage et taille du modèle sont multipliés par elle, relue 4 fois par seconde, et un changement est lissé sur 4 ticks (`companion_settings.follow_owner_scale`).
 
@@ -148,12 +154,31 @@ Après sa pose de base, un fichier de modèle peut décrire des animations : le 
 - **Coût** : un paquet par entité animée à chacune de ses poses, pour chaque joueur qui voit le compagnon. Une entité qui ne change pas dans une animation ne coûte rien, et une pose qu'une entité traverse déjà en allant de la précédente à la suivante n'est pas envoyée. `/shcompagnons models` donne le nombre d'entités animées de chaque modèle.
 - Une transformation écrite en `translation`, `left_rotation`, `scale`, `right_rotation` s'anime mieux qu'une transformation en 16 nombres : le client anime ces quatre valeurs séparément.
 
+### États
+
+Un modèle peut aussi décrire des états : des cycles complets où chaque pièce suit ses propres images clés. C'est le format des modèles fournis.
+
+```text
+/summon block_display ~ ~ ~ {Passengers:[...]}
+@state idle length=120
+@track 0 0:<10 nombres> 11:<10 nombres> 40:<10 nombres>
+@track 3 0:<10 nombres> 60:<10 nombres>
+@state walk length=20
+@track 0 0:<10 nombres> 10:<10 nombres>
+```
+
+| Ligne | Rôle |
+|---|---|
+| première commande `/summon` | Pose de base : celle d'une pièce sans piste dans l'état joué. |
+| `@state <nom> length=<ticks>` | Ouvre un état qui dure `<ticks>` ticks. |
+| `@track <pièce> <tick>:<10 nombres> ...` | Images clés d'une pièce de l'état (numéro de la pièce dans le modèle, à partir de 0) : le tick (le premier à 0, croissant, avant la fin de l'état), puis la translation (3 nombres), la rotation gauche en quaternion x, y, z, w (4 nombres) et l'échelle (3 nombres). |
+
+- `idle` est joué au repos, `walk` tant que le compagnon avance, `interact` quand le propriétaire clique sur son compagnon. Un modèle sans `walk` garde `idle` en avançant.
+- Un état change en douceur : chaque pièce rejoint en quelques ticks la pose que le nouvel état lui donne.
+
 ### Modèles fournis
 
-| Modèles | Origine |
-|---|---|
-| `abeille`, `alex`, `amongus`, `bebe_yoda`, `bonhomme_de_neige`, `cochon`, `cookie`, `ete_ananas`, `ghast`, `ghast_joyeux`, `jeb`, `lapin`, `nounours`, `obsidienne`, `panda`, `perroquet`, `r2d2`, `sculk`, `slime`, `slime_bleu`, `slime_choco`, `slime_dore`, `steve`, `tortue`, `villageois`, `zombie` | Faits pour SkyHand : pièces, textures et animations décrites dans [`atelier/modeles/`](atelier/modeles/). |
-| `cadeau`, `champignon`, `elephant`, `golem_cuivre`, `halloween_araignee`, `herisson`, `manchot`, `ornithorynque`, `panda_roux`, `paques_canard`, `poulet`, `shiba`, `teckel` | [block-display.com](https://block-display.com/browse) ; auteur, lien et licence en tête de chaque fichier. Leur animation de repos est ajoutée par [`atelier/rigs.mjs`](atelier/rigs.mjs), sans toucher au dessin. |
+Le jar contient 58 modèles, tous faits pour SkyHand dans Blockbench et décrits avec les trois états `idle`, `walk` et `interact` : `abeille`, `alex`, `amongus`, `axolotl`, `bebe_yoda`, `bonhomme_de_neige`, `boulon`, `cadeau`, `capybara`, `carton`, `champignon`, `cochon`, `cookie`, `dragon_end`, `dragon_guimauve`, `elephant`, `ete_crabe`, `ete_flamant`, `ghast`, `ghast_joyeux`, `golem_cuivre`, `grimoire`, `halloween_araignee`, `halloween_fantome`, `herisson`, `jeb`, `kappa`, `lapin`, `manchot`, `maneki`, `meduse`, `noel_pain_epices`, `noel_phoque`, `noel_renne`, `nouille`, `nounours`, `obsidienne`, `ornithorynque`, `panda`, `panda_roux`, `paques_canard`, `paques_lapin_chocolat`, `perroquet`, `piquant`, `poulet`, `r2d2`, `sculk`, `secret_chaudiere`, `shiba`, `slime`, `slime_bleu`, `slime_choco`, `slime_dore`, `steve`, `teckel`, `tortue`, `villageois`, `zombie`. Le projet de chacun (`.bbmodel`) est dans [`atelier/blockbench/`](atelier/blockbench/).
 
 L'[atelier](atelier/README.md) fabrique ces modèles, les rend en image tels que le plugin les lit et chiffre leur coût réseau.
 
@@ -195,19 +220,29 @@ shcompagnons preview stop Steve                               à la fin
 
 ## Commandes
 
-| Commande | Description | Permission |
-|---|---|---|
-| `/shcompagnons set <joueur> <type>` | Donne un compagnon et l'enregistre. | `shcompagnons.admin.set` |
-| `/shcompagnons unset <joueur>` | Retire le compagnon. | `shcompagnons.admin.unset` |
-| `/shcompagnons preview <type> [secondes]` | Essaie un compagnon sur soi (30 s), visible de soi seul, sans rien enregistrer. | `shcompagnons.admin.preview` |
-| `/shcompagnons preview <joueur> <type\|current> [secondes] [entité]` | Aperçu que ce joueur est seul à voir, porté par lui ou par l'entité (UUID) : voir [Aperçu privé](#aperçu-privé). | `shcompagnons.admin.preview` |
-| `/shcompagnons preview stop <joueur>` | Arrête l'aperçu d'un joueur. | `shcompagnons.admin.preview` |
-| `/shcompagnons react <joueur>` | Le compagnon que le joueur voit comme le sien réagit comme à un clic, sans viser. | `shcompagnons.admin.react` |
-| `/shcompagnons models` | Liste les modèles importés, leur nombre d'entités (dont animées) et leur taille. | `shcompagnons.admin.reload` |
-| `/shcompagnons reload` | Recharge `config.yml`, `messages.yml` et `models/`. Si un fichier est invalide, ou si `config.yml` ne définit plus aucun compagnon, rien n'est remplacé. La base et `reseau.actif` demandent un redémarrage. | `shcompagnons.admin.reload` |
-| `/shcompagnons info <joueur>` | Compagnon enregistré en base pour un joueur (en ligne ici ou sur un autre serveur, ou UUID). | `shcompagnons.admin.info` |
+| Commande | Alias | Description | Permission |
+|---|---|---|---|
+| `/shcompagnons set <joueur> <type>` | `/shc`, `/compagnons` | Donne un compagnon et l'enregistre. | `shcompagnons.admin.set` |
+| `/shcompagnons unset <joueur>` | `/shc`, `/compagnons` | Retire le compagnon. | `shcompagnons.admin.unset` |
+| `/shcompagnons preview <type> [secondes]` | `/shc`, `/compagnons` | Essaie un compagnon sur soi (30 s), visible de soi seul, sans rien enregistrer. | `shcompagnons.admin.preview` |
+| `/shcompagnons preview <joueur> <type\|current> [secondes] [entité]` | `/shc`, `/compagnons` | Aperçu que ce joueur est seul à voir, porté par lui ou par l'entité (UUID) : voir [Aperçu privé](#aperçu-privé). | `shcompagnons.admin.preview` |
+| `/shcompagnons preview stop <joueur>` | `/shc`, `/compagnons` | Arrête l'aperçu d'un joueur. | `shcompagnons.admin.preview` |
+| `/shcompagnons react <joueur>` | `/shc`, `/compagnons` | Le compagnon que le joueur voit comme le sien réagit comme à un clic, sans viser. | `shcompagnons.admin.react` |
+| `/shcompagnons models` | `/shc`, `/compagnons` | Liste les modèles importés, leur nombre d'entités (dont animées) et leur taille. | `shcompagnons.admin.reload` |
+| `/shcompagnons reload` | `/shc`, `/compagnons` | Recharge `config.yml`, `messages.yml` et `models/`. Si un fichier est invalide, ou si `config.yml` ne définit plus aucun compagnon, rien n'est remplacé. La base et `reseau.actif` demandent un redémarrage. | `shcompagnons.admin.reload` |
+| `/shcompagnons info <joueur>` | `/shc`, `/compagnons` | Compagnon enregistré en base pour un joueur (en ligne ici ou sur un autre serveur, ou UUID). | `shcompagnons.admin.info` |
 
-Alias : `/shcompagnons`, `/compagnons`.
+## Permissions
+
+| Permission | Description | Par défaut |
+|---|---|---|
+| `shcompagnons.admin` | Toutes les sous-commandes de `/shcompagnons`. | `op` |
+| `shcompagnons.admin.set` | Définir un compagnon à un joueur (`set`). | `op` |
+| `shcompagnons.admin.unset` | Retirer le compagnon d'un joueur (`unset`). | `op` |
+| `shcompagnons.admin.preview` | Montrer un aperçu privé d'un compagnon, sur soi ou à un joueur (`preview`). | `op` |
+| `shcompagnons.admin.react` | Faire réagir le compagnon d'un joueur comme à un clic (`react`). | `op` |
+| `shcompagnons.admin.reload` | Recharger la configuration (`reload`) et lister les modèles importés (`models`). | `op` |
+| `shcompagnons.admin.info` | Voir le compagnon enregistré d'un joueur (`info`). | `op` |
 
 ## Placeholders
 
@@ -235,8 +270,8 @@ Fichiers par défaut, avec des valeurs d'exemple. Cliquez sur un fichier pour l'
 plugins/SHCompagnons/
 ├── <a href="src/main/resources/config.yml">config.yml</a>
 ├── <a href="src/main/resources/messages.yml">messages.yml</a>
-├── <a href="src/main/resources/menu.yml">menu.yml</a>
-└── models/
+├── <a href="src/main/resources/menu.yml">menu.yml</a>       cartes du menu « Mes compagnons »
+└── <a href="src/main/resources/models/">models/</a>         modèles de compagnons (.txt), ceux du jar sont copiés s'ils manquent
 </pre>
 
 ## Compilation
