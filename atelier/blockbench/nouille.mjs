@@ -1,7 +1,8 @@
 // Nouille, le dragon nouille : long corps violet qui ondule dans l'air, ventre crème, bois crème, moustaches
 // dorées, crête et nageoires rouge orangé. Au clic il fait un looping complet, le corps enroulé dans la boucle.
 import { mirrored, mirroredBone, mirroredKeys } from '../bbkit.mjs';
-import { COMMUN, IDLE, WALK, mix, tient, tic } from './_style.mjs';
+import { COMMUN, IDLE, WALK, mix, tic } from './_style.mjs';
+import { onde as vague, somme, traine } from './_courbes.mjs';
 
 const round = (t) => Math.round(t * 100) / 100;
 /** Ondulation d'un os : sinus de « tours » périodes sur la durée, décalé de « retard » (fraction de période). */
@@ -35,6 +36,38 @@ for (let i = 0; i <= N; i++) {
 }
 const enroule = (a) => ({ rotation: [[0, [0, 0, 0]], [0.25, [-a, 0, 0]], [0.95, [-a, 0, 0]], [1.3, [a * 0.25, 0, 0]], [1.5, [0, 0, 0]]] });
 const moustacheFouet = { rotation: [[0, [0, 0, 0]], [0.3, [0, -30, -10]], [1.0, [0, -30, -10]], [1.25, [0, 8, 6]], [1.4, [0, -6, -4]], [1.6, [0, 0, 0]]] };
+
+// Marche faite à la main (30 novembre 2026), sur le modèle de l'original : il nage dans l'air. Une onde part de la
+// tête et descend jusqu'à la queue (chaque segment refait le geste du précédent 0,2 s plus tard, de plus en plus
+// ample), avec une petite ondulation verticale deux fois par cycle. Le corps penche du côté où il tourne ; la tête
+// compense pour garder le regard droit devant ; moustaches et nageoires rabattues par le vent, qui frémissent et
+// traînent derrière la tête. Pas de montée du corps entier : elle coûtait 8 paquets/s pour presque rien à l'écran.
+function nage(L = WALK) {
+    const Z = [0, 0, 0];
+    const segment = (amplitude, retard, haut) => somme(L, vague(Z, [0, amplitude, 0], L, 1, retard), vague(Z, [haut, 0, 0], L, 2, retard / 2));
+    const rootRot = vague(Z, [0, 0, 3], L, 1, 0.25);
+    const tete = somme(L, vague([6, 0, 0], [0, 7, 0], L, 1, 0.7), vague(Z, [0, 0, -2.5], L, 1, 0.25));
+    const teteMonde = somme(L, rootRot, tete);
+    const suitTete = traine(teteMonde, L, { retard: 0.1, gain: 0.8 });
+    const moustache = somme(L, vague([0, -30, -12], [0, 7, 6], L, 2, 0.1));
+    const nageoire = somme(L, vague([0, 24, 0], [0, 9, 0], L, 2, 0.2));
+    const gauche = (cles) => mirroredKeys({ rotation: cles }).rotation;
+    return {
+        length: L,
+        auto: false,
+        bones: {
+            root: { rotation: rootRot },
+            tete: { rotation: tete },
+            seg1: { rotation: segment(9, 0, 3) },
+            seg2: { rotation: segment(14, 0.2, 3.5) },
+            queue: { rotation: segment(20, 0.4, 4) },
+            moustacheD: { rotation: somme(L, moustache, suitTete) },
+            moustacheG: { rotation: somme(L, gauche(moustache), suitTete) },
+            nageoireD: { rotation: somme(L, nageoire, suitTete) },
+            nageoireG: { rotation: somme(L, gauche(nageoire), suitTete) },
+        },
+    };
+}
 
 export default {
     name: 'nouille',
@@ -92,18 +125,8 @@ export default {
                 tic('nageoireD', [0, -25, 0], 2.2), tic('nageoireG', [0, 25, 0], 2.2),
             ),
         },
-        // Il nage dans l'air : le corps se plie en S d'un côté puis de l'autre, moustaches rabattues par le vent
-        walk: {
-            length: WALK,
-            bones: mix(
-                { seg1: { rotation: [[0, [0, 10, 0]], [0.35, [0, -10, 0]]] } },
-                { seg2: { rotation: [[0, [0, -20, 0]], [0.35, [0, 20, 0]]] } },
-                { queue: { rotation: [[0, [0, 22, 0]], [0.35, [0, -22, 0]]] } },
-                tient('tete', [6, 0, 0]),
-                tient('moustacheD', [0, -32, -12]), tient('moustacheG', [0, 32, 12]),
-                tient('nageoireD', [0, 25, 0]), tient('nageoireG', [0, -25, 0]),
-            ),
-        },
+        // Il nage dans l'air : onde de la tête à la queue (voir nage())
+        walk: nage(),
         // Looping complet, corps enroulé dans la boucle, moustaches qui fouettent ; il retombe à sa place
         interact: {
             length: 1.6,
