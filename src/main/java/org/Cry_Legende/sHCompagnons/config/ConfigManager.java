@@ -2,6 +2,8 @@ package org.Cry_Legende.sHCompagnons.config;
 
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import io.github.retrooper.packetevents.util.SpigotConversionUtil;
+import org.Cry_Legende.sHCompagnons.FichierConfig;
+import org.Cry_Legende.sHCompagnons.NomsJeu;
 import org.Cry_Legende.sHCompagnons.SHCompagnons;
 import org.Cry_Legende.sHCompagnons.model.Looks;
 import org.Cry_Legende.sHCompagnons.model.ModelLibrary;
@@ -10,7 +12,6 @@ import org.Cry_Legende.sHCompagnons.pet.Animation;
 import org.bukkit.ChatColor;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
-import org.bukkit.Registry;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
@@ -154,9 +155,12 @@ public class ConfigManager {
         return null;
     }
 
+    /**
+     * Lit config.yml et messages.yml. Les options nouvelles du jar y sont ajoutées (jamais les compagnons d'exemple de
+     * « pets » ni les propriétés de connexion), et les fichiers du jar servent de valeurs par défaut.
+     */
     public void loadConfig() {
-        plugin.reloadConfig();
-        this.config = plugin.getConfig();
+        this.config = readConfigFile();
         petTypes.clear();
         declaredPets.clear();
         messages.clear();
@@ -181,6 +185,27 @@ public class ConfigManager {
         plugin.saveBundledModels();
         this.models = ModelLibrary.load(new File(plugin.getDataFolder(), "models"), plugin.getLogger());
         loadPets();
+    }
+
+    /** config.yml complété par le jar ; illisible, les réglages du jar seuls (aucun compagnon), comme au démarrage. */
+    private YamlConfiguration readConfigFile() {
+        try {
+            return FichierConfig.charger(plugin, "config.yml", "pets", "database.mysql.properties");
+        } catch (IOException | InvalidConfigurationException e) {
+            plugin.getLogger().severe("config.yml illisible, réglages du jar utilisés : " + e.getMessage());
+            YamlConfiguration empty = new YamlConfiguration();
+            InputStream bundled = plugin.getResource("config.yml");
+            if (bundled != null) {
+                empty.setDefaults(YamlConfiguration.loadConfiguration(new InputStreamReader(bundled, StandardCharsets.UTF_8)));
+            }
+            return empty;
+        }
+    }
+
+    /** config.yml tel que chargé (réglages du jar en valeurs par défaut). */
+    @NotNull
+    public FileConfiguration getConfig() {
+        return config;
     }
 
     private Settings readSettings(@Nullable ConfigurationSection section) {
@@ -226,9 +251,8 @@ public class ConfigManager {
         Particle particle = null;
         String particleName = section.getString("particle", "HEART").trim();
         if (!particleName.isEmpty()) {
-            try {
-                particle = Particle.valueOf(particleName.toUpperCase(Locale.ROOT));
-            } catch (IllegalArgumentException e) {
+            particle = NomsJeu.particule(particleName, null, null);
+            if (particle == null) {
                 plugin.getLogger().warning("companion_settings.click.particle : particule inconnue '" + particleName + "', aucune particule.");
             }
         }
@@ -255,8 +279,7 @@ public class ConfigManager {
             return "";
         }
         String sound = name.trim().toLowerCase(Locale.ROOT);
-        NamespacedKey key = NamespacedKey.fromString(sound);
-        if (key == null || Registry.SOUND_EVENT.get(key) == null) {
+        if (NamespacedKey.fromString(sound) == null || NomsJeu.son(sound, null, null) == null) {
             plugin.getLogger().warning(where + " : le son '" + name + "' n'existe pas dans cette version du jeu.");
         }
         return sound;
@@ -486,12 +509,19 @@ public class ConfigManager {
                 plugin.saveResource("messages.yml", false);
             }
         }
-        YamlConfiguration messagesFile = YamlConfiguration.loadConfiguration(file);
-        InputStream bundled = plugin.getResource("messages.yml");
-        if (bundled != null) {
-            messagesFile.setDefaults(YamlConfiguration.loadConfiguration(new InputStreamReader(bundled, StandardCharsets.UTF_8)));
-            messagesFile.options().copyDefaults(true);
+        YamlConfiguration messagesFile;
+        try {
+            // textes nouveaux du jar ajoutés au fichier, le jar en valeurs par défaut
+            messagesFile = FichierConfig.charger(plugin, "messages.yml");
+        } catch (IOException | InvalidConfigurationException e) {
+            plugin.getLogger().severe("messages.yml illisible, textes du jar utilisés : " + e.getMessage());
+            messagesFile = new YamlConfiguration();
+            InputStream bundled = plugin.getResource("messages.yml");
+            if (bundled != null) {
+                messagesFile.setDefaults(YamlConfiguration.loadConfiguration(new InputStreamReader(bundled, StandardCharsets.UTF_8)));
+            }
         }
+        messagesFile.options().copyDefaults(true);
         this.messagePrefix = ChatColor.translateAlternateColorCodes('&', messagesFile.getString("prefix", ""));
         for (String key : messagesFile.getKeys(true)) {
             if (messagesFile.isString(key)) {

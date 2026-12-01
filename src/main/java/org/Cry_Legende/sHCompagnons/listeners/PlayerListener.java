@@ -12,8 +12,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.PlayerDeathEvent;
-import org.bukkit.event.player.PlayerAnimationEvent;
-import org.bukkit.event.player.PlayerAnimationType;
+import io.papermc.paper.event.player.PlayerArmSwingEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -72,8 +71,8 @@ public class PlayerListener implements Listener {
     // Clic gauche : le client balance le bras, qu'il vise un bloc, une créature ou rien. Le compagnon n'a pas de
     // hitbox (entités d'affichage) : c'est le regard du joueur qui dit s'il le vise.
     @EventHandler(priority = EventPriority.MONITOR)
-    public void onSwing(PlayerAnimationEvent event) {
-        if (event.getAnimationType() == PlayerAnimationType.ARM_SWING) {
+    public void onSwing(PlayerArmSwingEvent event) {
+        if (event.getHand() == EquipmentSlot.HAND) {
             plugin.getPetManager().onClick(event.getPlayer());
         }
     }

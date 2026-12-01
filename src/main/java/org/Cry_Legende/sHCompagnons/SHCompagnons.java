@@ -110,7 +110,7 @@ public class SHCompagnons extends JavaPlugin {
      * La classe qui touche à SHNetwork n'est résolue qu'ici : sans lui, rien n'est chargé.
      */
     private void enableNetwork() {
-        if (!getConfig().getBoolean("reseau.actif", true)) return;
+        if (!configManager.getConfig().getBoolean("reseau.actif", true)) return;
         if (!getServer().getPluginManager().isPluginEnabled("SHNetwork")) return;
         try {
             remotePlayers = ShNetworkPlayers.open();
